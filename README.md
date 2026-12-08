@@ -2,6 +2,8 @@
 
 基于 Win32 API 和 GDI 的 2D 对战小游戏，玩法参考《泡泡堂》/《QQ堂》：在棋盘上移动、放置泡泡、炸毁砖块、拾取道具，击败对手。
 
+GitHub 仓库：<https://github.com/rainningsun/item-clash-2026>（Private）
+
 ## 当前进度
 
 | 模块 | 状态 | 说明 |
