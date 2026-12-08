@@ -1,0 +1,35 @@
+# Visual Studio / VS Code
+.vs/
+**/.vs/
+*.user
+*.suo
+*.sdf
+*.opensdf
+*.VC.db
+*.VC.opendb
+*.aps
+*.ipch
+*.pch
+*.pdb
+*.ilk
+*.obj
+*.exe
+*.dll
+*.lib
+*.exp
+*.idb
+*.res
+*.bak
+*.log
+*.tmp
+
+# Build directories
+**/Debug/
+**/Release/
+**/x64/
+**/x86/
+
+# Binary outputs in bin
+bin/*.exe
+bin/*.pdb
+bin/*.ilk

@@ -1,0 +1,145 @@
+﻿// Microsoft Visual C++ generated resource script.
+//
+#include "resource.h"
+#pragma code_page(65001)
+
+#define APSTUDIO_READONLY_SYMBOLS
+/////////////////////////////////////////////////////////////////////////////
+//
+// Generated from the TEXTINCLUDE 2 resource.
+//
+#ifndef APSTUDIO_INVOKED
+//#include "targetver.h"
+#endif
+#define APSTUDIO_HIDDEN_SYMBOLS
+#include "windows.h"
+#undef APSTUDIO_HIDDEN_SYMBOLS
+
+/////////////////////////////////////////////////////////////////////////////
+#undef APSTUDIO_READONLY_SYMBOLS
+
+/////////////////////////////////////////////////////////////////////////////
+// 中文(简体，中国) resources
+
+#if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_CHS)
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+
+#ifdef APSTUDIO_INVOKED
+/////////////////////////////////////////////////////////////////////////////
+//
+// TEXTINCLUDE
+//
+
+1 TEXTINCLUDE 
+BEGIN
+    "resource.h\0"
+END
+
+2 TEXTINCLUDE 
+BEGIN
+    "#ifndef APSTUDIO_INVOKED\r\n"
+    "#include ""targetver.h""\r\n"
+    "#endif\r\n"
+    "#define APSTUDIO_HIDDEN_SYMBOLS\r\n"
+    "#include ""windows.h""\r\n"
+    "#undef APSTUDIO_HIDDEN_SYMBOLS\r\n"
+    "\0"
+END
+
+3 TEXTINCLUDE 
+BEGIN
+    "\r\n"
+    "\0"
+END
+
+#endif    // APSTUDIO_INVOKED
+
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// Icon
+//
+
+// Icon with lowest ID value placed first to ensure application icon
+// remains consistent on all systems.
+IDI_TITLEBAR            ICON                    "resources\\icon.ico"
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// Bitmap
+//
+
+IDB_BLOCK               BITMAP                  "resources\\blocks.bmp"
+//IDB_ME                  BITMAP                  "resources\\boy.bmp"
+IDB_BUBBLE              BITMAP                  "resources\\bubble.bmp"
+IDB_RIVAL               BITMAP                  "resources\\girl.bmp"
+IDB_GRASS               BITMAP                  "resources\\Grass.bmp"
+IDB_START               BITMAP                  "resources\\START.bmp"
+IDB_EXPLOSION           BITMAP                  "resources\\explosion.bmp"
+IDB_BEGINNING           BITMAP                  "resources\\Beginning.bmp"
+IDB_TITTLE              BITMAP                  "resources\\tittle.bmp"
+IDB_SOLO                BITMAP                  "resources\\SOLO.bmp"
+IDB_DUO                 BITMAP                  "resources\\DUO.bmp"
+IDB_CHOOSE              BITMAP                  "resources\\Choose.bmp"
+IDB_CHOOSEHELP1         BITMAP                  "resources\\单人选角色.bmp"
+IDB_CHOOSEHELP2         BITMAP                  "resources\\双人选角色.bmp"
+IDB_ROLE1               BITMAP                  "resources\\ROLE1.bmp"
+IDB_ROLE2               BITMAP                  "resources\\ROLE2.bmp"
+IDB_ROLE3               BITMAP                  "resources\\ROLE3.bmp"
+IDB_ROLE4               BITMAP                  "resources\\ROLE4.bmp"
+IDB_ARROW               BITMAP                  "resources\\ARROW.bmp"
+IDB_ARROW2              BITMAP                  "resources\\ARROW2.bmp"
+IDB_LOSE                BITMAP                  "resources\\LOSE.bmp"
+IDB_WIN                 BITMAP                  "resources\\WIN.bmp"
+IDB_PLAYAGAIN           BITMAP                  "resources\\PLAYAGAIN.bmp"
+IDB_SOLO_SIDE_COL       BITMAP                  "resources\\SOLO_SIDE_COL.bmp"
+IDB_DUO_SIDE_COL        BITMAP                  "resources\\DUO_SIDE_COL.bmp"
+IDB_HEART               BITMAP                  "resources\\HEART.bmp"
+IDB_BOMB                BITMAP                  "resources\\BOMB.bmp"
+IDB_BOMB_ENHANCE        BITMAP                  "resources\\bomb_enhance.bmp"
+IDB_BOMB_EXPANSION      BITMAP                  "resources\\bomb_expansion.bmp"
+IDB_SPEEDUP             BITMAP                  "resources\\speedup.bmp"
+IDB_HELP                BITMAP                  "resources\\HELP.bmp"
+IDB_HELP_BG             BITMAP                  "resources\\STAGE_HELP.bmp"
+IDB_BACK                BITMAP                  "resources\\BACK.bmp"
+IDB_0                   BITMAP                  "resources\\0.bmp"
+IDB_1                   BITMAP                  "resources\\1.bmp"
+IDB_2                   BITMAP                  "resources\\2.bmp"
+IDB_3                   BITMAP                  "resources\\3.bmp"
+IDB_4                   BITMAP                  "resources\\4.bmp"
+IDB_5                   BITMAP                  "resources\\5.bmp"
+IDB_6                   BITMAP                  "resources\\6.bmp"
+IDB_7                   BITMAP                  "resources\\7.bmp"
+IDB_8                   BITMAP                  "resources\\8.bmp"
+IDB_9                   BITMAP                  "resources\\9.bmp"
+IDB_TIMEOUT             BITMAP                  "resources\\TimeOut.bmp"
+IDB_CONTINUE            BITMAP                  "resources\\Continue.bmp"
+IDB_RESTART             BITMAP                  "resources\\Restart.bmp"
+IDB_HOMEPAGE            BITMAP                  "resources\\HomePage.bmp"
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// String Table
+//
+
+STRINGTABLE
+BEGIN
+    IDS_APP_TITLE           "道具大作战"
+    IDC_ITEMCLASH          "ITEMCLASH"
+END
+
+#endif    // 中文(简体，中国) resources
+/////////////////////////////////////////////////////////////////////////////
+
+
+
+#ifndef APSTUDIO_INVOKED
+/////////////////////////////////////////////////////////////////////////////
+//
+// Generated from the TEXTINCLUDE 3 resource.
+//
+
+
+/////////////////////////////////////////////////////////////////////////////
+#endif    // not APSTUDIO_INVOKED
+

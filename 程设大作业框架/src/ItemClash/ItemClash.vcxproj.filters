@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="源文件">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="头文件">
+      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+      <Extensions>h;hpp;hxx;hm;inl;inc;xsd</Extensions>
+    </Filter>
+    <Filter Include="资源文件">
+      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Resource.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="ItemClash.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="ItemClash.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="ItemClash.rc">
+      <Filter>资源文件</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="resources\icon.ico">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\blocks.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\bubble.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\girl.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\Grass.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\START.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\explosion.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\SOLO.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\DUO.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\Choose.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\单人选角色.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\双人选角色.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\ROLE1.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\ROLE2.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\ROLE3.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\ROLE4.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\ARROW.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\ARROW2.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\LOSE.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\WIN.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\bitmap8.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\PLAYAGAIN.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\SOLO_SIDE_COL.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\DUO_SIDE_COL.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\HEART.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\BOMB.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\bomb_enhance.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\bomb_expansion.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\speedup.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\HELP.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\0.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\1.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\2.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\3.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\4.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\5.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\6.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\7.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\8.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\9.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\TimeOut.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\Continue.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\Restart.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+    <Image Include="resources\HomePage.bmp">
+      <Filter>资源文件</Filter>
+    </Image>
+  </ItemGroup>
+</Project>
