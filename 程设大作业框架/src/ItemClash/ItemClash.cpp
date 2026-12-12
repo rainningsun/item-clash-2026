@@ -2415,6 +2415,91 @@ void ComputerMove(HWND hWnd)
 }
 
 // TODO: 基本攻击 —— 电脑在距离足够近时放置泡泡
+bool IsCellInBombBlast(int row, int col, int bombRow, int bombCol, int range)
+{
+    if (row == bombRow && abs(col - bombCol) <= range)
+        return true;
+
+    if (col == bombCol && abs(row - bombRow) <= range)
+        return true;
+
+    return false;
+}
+
+bool HasEscapeAfterBomb(Unit* unit, int range)
+{
+    if (unit == NULL) return false;
+
+    const int rows = (int)(sizeof(map) / sizeof(map[0]));
+    const int cols = (int)(sizeof(map[0]) / sizeof(map[0][0]));
+
+    int startRow = unit->y / BG_CELL_HEIGHT;
+    int startCol = unit->x / BG_CELL_WIDTH;
+
+    if (!InMap(startRow, startCol)) return false;
+
+    bool visited[12][12] = { false };
+    int queueRow[144];
+    int queueCol[144];
+    int head = 0;
+    int tail = 0;
+
+    visited[startRow][startCol] = true;
+    queueRow[tail] = startRow;
+    queueCol[tail] = startCol;
+    ++tail;
+
+    const int dr[4] = { -1, 1, 0, 0 };
+    const int dc[4] = { 0, 0, -1, 1 };
+
+    while (head < tail)
+    {
+        int row = queueRow[head];
+        int col = queueCol[head];
+        ++head;
+
+        for (int i = 0; i < 4; ++i)
+        {
+            int nr = row + dr[i];
+            int nc = col + dc[i];
+
+            if (!InMap(nr, nc) || visited[nr][nc])
+                continue;
+
+            if (map[nr][nc] != 0)
+                continue;
+
+            bool hasBubble = false;
+            for (int b = 0; b < (int)bubbles.size(); ++b)
+            {
+                int br = bubbles[b]->y / BG_CELL_HEIGHT;
+                int bc = bubbles[b]->x / BG_CELL_WIDTH;
+
+                if (nr == br && nc == bc)
+                {
+                    hasBubble = true;
+                    break;
+                }
+            }
+
+            if (hasBubble)
+                continue;
+
+            visited[nr][nc] = true;
+
+            // 走到爆炸范围外，说明放完泡泡后能逃出去
+            if (!IsCellInBombBlast(nr, nc, startRow, startCol, range))
+                return true;
+
+            queueRow[tail] = nr;
+            queueCol[tail] = nc;
+            ++tail;
+        }
+    }
+
+    return false;
+}
+
 void BasicAttack(HWND hWnd)
 {
 	// TODO: 判断 AI 放置炸弹的时机。
@@ -2434,7 +2519,13 @@ void BasicAttack(HWND hWnd)
 
 	if (dist <= 64)
 	{
-		PlaceBubble(hWnd, rival);
+		// 狭小空间里如果放完泡泡没有逃生路线，就不要自杀式放泡泡
+		int range = (rival->enhance_bomb > 0) ? 2 : 1;
+
+		if (HasEscapeAfterBomb(rival, range))
+		{
+			PlaceBubble(hWnd, rival);
+		}
 	}
 }
 
