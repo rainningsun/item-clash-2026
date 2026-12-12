@@ -791,7 +791,13 @@ void TimerUpdate(HWND hWnd, WPARAM wParam, LPARAM lParam)
 		KillTimer(hWnd, timerId);
 	}
 
-	if (timerId == TIMER_GAMETIMER && currentStage != NULL && currentStage->stageID >= STAGE_1 && currentStage->stageID <= STAGE_2 && currentStage->timerOn == true) UpdateUnits(hWnd);
+	if (timerId == TIMER_GAMETIMER &&
+		currentStage != NULL &&
+		currentStage->stageID >= STAGE_1 &&
+		currentStage->stageID <= STAGE_2 &&
+		currentStage->timerOn == true
+		)
+		UpdateUnits(hWnd);
 
 	//刷新显示
 	InvalidateRect(hWnd, NULL, FALSE);
@@ -1189,9 +1195,16 @@ void MoveUnit(HWND hWnd, Unit* unit, bool keyLeft, bool keyUp, bool keyRight, bo
 
 //AI行为
 void UnitBehaviour_Rival(HWND hWnd) {
+	if (currentStage == NULL || units.size() < 2)return;
+	
 	Unit* rival = units[1];
+	if (rival == NULL || !rival->alive)return;
+	
 	//距离足够近时尝试攻击主角
 	//动画运行到下一帧
+	ComputerMove(hWnd);
+	BasicAttack(hWnd);
+
 	rival->frame_id++;
 	rival->frame_id = rival->frame_id % rival->frame_count;
 	rival->frame_column = rival->frame_sequence[rival->frame_id];
@@ -2026,16 +2039,183 @@ void FinishBubbleCooldown(Unit* unit)
 	}
 }
 
+bool IsCellInBubbleDanger(int row, int col)
+{
+	for (int i = 0;i < (int)bubbles.size();++i)
+	{
+		Bubble* bubble = bubbles[i];
+
+		int bubbleRow = bubble->y / BG_CELL_HEIGHT;
+		int bubbleCol = bubble->x / BG_CELL_WIDTH;
+
+		if (row == bubbleRow && abs(col - bubbleCol) <= bubble->range)
+			return true;
+
+		if (col == bubbleCol && abs(row - bubbleRow) <= bubble->range)
+			return true;
+	}
+
+	return false;
+}
+
+bool IsUnitInBubbleDanger(Unit* unit)
+{
+	if (unit == NULL)return false;
+
+	return IsCellInBubbleDanger(
+		unit->y / BG_CELL_HEIGHT,
+		unit->x / BG_CELL_WIDTH);
+}
+
+bool CanMoveDirection(HWND hWnd, Unit* unit, int direction)
+{
+	Unit prode = *unit;
+	prode.side = 0;
+	prode.direction = direction;
+
+	if (Collision_detection(hWnd, &prode))
+		return false;
+
+	double nx = unit->x;
+	double ny = unit->y;
+
+	switch (direction)
+	{
+	case UNIT_DIRECT_LEFT: nx -= unit->vx;break;
+	case UNIT_DIRECT_RIGHT: nx += unit->vx;break;
+	case UNIT_DIRECT_UP: ny -= unit->vy;break;
+	case UNIT_DIRECT_DOWN: ny += unit->vy;break;
+	default: break;
+	}
+
+	int nextRow = (int)(ny / BG_CELL_HEIGHT);
+	int nextCol = (int)(nx / BG_CELL_WIDTH);
+
+	if (IsCellInBubbleDanger(nextRow, nextCol))
+		return false;
+
+	return true;
+}
+
 // TODO: 电脑走位 —— 躲开泡泡的爆炸范围，并朝玩家走近
 void ComputerMove(HWND hWnd)
 {
 	// TODO: 实现 AI 的移动策略。
+	if (currentStage == NULL || units.size() < 2)return;
+
+	Unit* rival = units[1];
+	Unit* me = units[0];
+
+	if (rival == NULL || me == NULL)return;
+	if (!rival->alive || !me->alive)return;
+
+	const int dirs[4] = {
+		UNIT_DIRECT_UP,
+		UNIT_DIRECT_DOWN,
+		UNIT_DIRECT_LEFT,
+		UNIT_DIRECT_RIGHT
+	};
+
+	bool safe[4];
+	for (int i = 0;i < 4;++i)
+	{
+		safe[i] = CanMoveDirection(hWnd, rival, dirs[i]);
+	}
+
+	int chosen = -1;
+
+	if (IsUnitInBubbleDanger(rival))
+	{
+		for (int i = 0;i < 4;++i)
+		{
+			if (safe[i])
+			{
+				chosen = dirs[i];
+				break;
+			}
+		}
+	}
+	else
+	{
+		int bestDist = 1000000;
+
+		for (int i = 0;i < 4;++i)
+		{
+			if (!safe[i])continue;
+
+			int nx = rival->x;
+			int ny = rival->y;
+
+			switch (dirs[i])
+			{
+			case UNIT_DIRECT_LEFT: nx -= (int)rival->vx;break;
+			case UNIT_DIRECT_RIGHT: nx += (int)rival->vx;break;
+			case UNIT_DIRECT_UP: ny -= (int)rival->vy;break;
+			case UNIT_DIRECT_DOWN: ny += (int)rival->vy;break;
+			default: break;
+			}
+
+			int dist =
+				abs(nx / BG_CELL_WIDTH - me->x / BG_CELL_WIDTH) +
+				abs(ny / BG_CELL_HEIGHT - me->y / BG_CELL_HEIGHT);
+
+			if (dist < bestDist)
+			{
+				bestDist = dist;
+				chosen = dirs[i];
+			}
+		}
+	}
+
+	if (chosen == -1)
+	{
+		rival->state = UNIT_STATE_HOLD;
+		rival->frame_sequence = FRAMES_HOLD;
+		rival->frame_count = FRAMES_HOLD_COUNT;
+		return;
+	}
+
+	rival->direction = chosen;
+	rival->frame_row = chosen;
+	rival->state = UNIT_STATE_WALK;
+	rival->frame_sequence = FRAMES_WALK;
+	rival->frame_count = FRAMES_WALK_COUNT;
+
+	if (!Collision_detection(hWnd, rival))
+	{
+		switch (chosen)
+		{
+		case UNIT_DIRECT_LEFT: rival->x -= rival->vx;break;
+		case UNIT_DIRECT_RIGHT: rival->x += rival->vx;break;
+		case UNIT_DIRECT_UP: rival->y -= rival->vy;break;
+		case UNIT_DIRECT_DOWN: rival->y += rival->vy;break;
+		default: break;
+		}
+	}
 }
 
 // TODO: 基本攻击 —— 电脑在距离足够近时放置泡泡
 void BasicAttack(HWND hWnd)
 {
 	// TODO: 判断 AI 放置炸弹的时机。
+	if (currentStage == NULL || units.size() < 2)return;
+
+	Unit* me = units[0];
+	Unit* rival = units[1];
+
+	if (!me->alive || !rival->alive)return;
+
+	if (IsUnitInBubbleDanger(rival))
+		return;
+
+	int dx = me->x - rival->x;
+	int dy = me->y - rival->y;
+	int dist = (int)sqrt((double)dx * dx + (double)dy * dy);
+
+	if (dist <= 64)
+	{
+		PlaceBubble(hWnd, rival);
+	}
 }
 
 // TODO: 加速药水 —— 拾取后移速提高，持续约 3 秒
