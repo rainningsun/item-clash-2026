@@ -561,16 +561,39 @@ void LButtonDown(HWND hWnd, WPARAM wParam, LPARAM lParam)
 				case BUTTON_CONTINUE:
 				{
 					// TODO: 处理按钮操作。
+					ResumeBattleBgm();
+
+					if (currentStage != NULL)
+					{
+						currentStage->timerOn = true;
+					}
+
+					for (int j = 0;j < (int)buttons.size();++j)
+					{
+						buttons[j]->visible = false;
+					}
+
+					InvalidateRect(hWnd, NULL, FALSE);
 					break;
 				}
 				case BUTTON_RESTART:
 				{
 					// TODO: 处理按钮操作。
+					int stageId = STAGE_1;
+
+					if (currentStage != NULL && currentStage->stageID == STAGE_2)
+					{
+						stageId = STAGE_2;
+					}
+
+					InitStage(hWnd, stageId);
 					break;
 				}
 				case BUTTON_HOMEPAGE:
 				{
 					// TODO: 处理按钮操作。
+					CloseBattleBgm();
+					InitStage(hWnd, STAGE_STARTMENU);
 					break;
 				}
 				case BUTTON_PLAYAGAIN:
@@ -1965,6 +1988,31 @@ void ShowHelpButtons()
 void OpenPauseMenu(HWND hWnd)
 {
 	// TODO: 暂停对局并显示暂停菜单。
+	if (currentStage == NULL)return;
+	if (currentStage->stageID != STAGE_1 && currentStage->stageID != STAGE_2)
+		return;
+
+	currentStage->timerOn = false;
+
+	StopBattleBgm();
+
+	for (int i = 0;i < (int)buttons.size();++i)
+	{
+		Button* button = buttons[i];
+
+		if (button->buttonID == BUTTON_CONTINUE ||
+			button->buttonID == BUTTON_RESTART ||
+			button->buttonID == BUTTON_HOMEPAGE)
+		{
+			button->visible = true;
+		}
+		else
+		{
+			button->visible = false;
+		}
+	}
+
+	InvalidateRect(hWnd, NULL, FALSE);
 }
 
 // TODO: 结束画面 —— 结算界面显示“再玩一次”，点击后回到标题
