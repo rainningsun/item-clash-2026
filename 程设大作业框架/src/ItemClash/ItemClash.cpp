@@ -552,7 +552,7 @@ void LButtonDown(HWND hWnd, WPARAM wParam, LPARAM lParam)
 				}
 				case BUTTON_SOLO:
 				{
-					InitStage(hWnd, STAGE_1); break;
+					InitStage(hWnd, STAGE_CHOOSE1); break;
 				}
 				case BUTTON_DUO:
 				{
@@ -956,10 +956,17 @@ void InitStage(HWND hWnd, int stageID)
 	{
 		currentStage->timerOn = true;
 		//显示单人选择角色模式界面的按钮
+		pointer[0] = 1;
+		pointer[1] = 0;
+		pointer[2] = 0;
+		pointer[3] = 0;
+
+		P1done = false;
+		P2done = false;
+
 		for (int i = 0; i < buttons.size(); i++)
 		{
-			Button* button = buttons[i];
-			button->visible = false;
+			buttons[i]->visible = false;
 		}
 	}
 	//创建双人选角色界面
@@ -967,10 +974,23 @@ void InitStage(HWND hWnd, int stageID)
 	{
 		currentStage->timerOn = true;
 		//显示双人选择角色模式界面的按钮
+		pointer[0] = 1;
+		pointer[1] = 0;
+		pointer[2] = 0;
+		pointer[3] = 0;
+
+		pointer2[0] = 0;
+		pointer2[1] = 1;
+		pointer2[2] = 0;
+		pointer2[3] = 0;
+
+		duoRoleNum = 4;
+		P1done = false;
+		P2done = false;
+
 		for (int i = 0; i < buttons.size(); i++)
 		{
-			Button* button = buttons[i];
-			button->visible = false;
+			buttons[i]->visible = false;
 		}
 	}
 	//创建游戏界面
@@ -1009,6 +1029,22 @@ void InitStage(HWND hWnd, int stageID)
 void DrawExtraDuoRoles(HDC hdc_memBuffer, HDC hdc_loadBmp)
 {
 	// TODO: 补绘双人选角页的其余角色。
+	for (int i = 2;i < 4;++i)
+	{
+		SelectObject(hdc_loadBmp, roles[i]);
+
+		TransparentBlt(
+			hdc_memBuffer,
+			50 + i * 225, 200,
+			3 * UNIT_SIZE_X, 3 * UNIT_SIZE_Y,
+			hdc_loadBmp,
+			0, 0,
+			UNIT_BITMAP_SIZE_X, UNIT_BITMAP_SIZE_Y,
+			RGB(255, 255, 255)
+		);
+
+		duoRoleNum = 4;
+	}
 }
 
 void KeepDuoPointerInRange(int* selected, int* other, int roleNum)
@@ -2035,7 +2071,6 @@ void SpawnBattleUnits(int stageID)
 {
 	switch (stageID) {
 	case STAGE_1:
-		pointer[0] = 1; pointer[1] = 0; pointer[2] = 0; pointer[3] = 0;
 		units.push_back(CreateUnit(UNIT_SIDE_ME, 97.75, 100, 1, 1));
 		units.push_back(CreateUnit(UNIT_SIDE_RIVAL, 545.75, 685, 1, 1));
 		break;
