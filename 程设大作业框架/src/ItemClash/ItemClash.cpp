@@ -575,6 +575,7 @@ void LButtonDown(HWND hWnd, WPARAM wParam, LPARAM lParam)
 				case BUTTON_PLAYAGAIN:
 				{
 					// TODO: 处理按钮操作。
+					InitStage(hWnd, STAGE_STARTMENU);
 					break;
 				}
 				default: break;
@@ -723,6 +724,42 @@ void FinishMatch(HWND hWnd, int stageId)
 void SettleMatch(HWND hWnd)
 {
 	// TODO: 根据单位存活状态判定对局结果。
+	if (currentStage == NULL || units.size() < 2)return;
+
+	if (currentStage->stageID == STAGE_1)
+	{
+		if (units[0]->alive == false)
+		{
+			matchWinner = -1;
+			FinishMatch(hWnd, STAGE_LOSE);
+		}
+		else if (units[1]->alive == false)
+		{
+			matchWinner = 0;
+			FinishMatch(hWnd, STAGE_WIN);
+		}
+	}
+	else if (currentStage->stageID == STAGE_2)
+	{
+		bool p1Alive = units[0]->alive;
+		bool p2Alive = units[1]->alive;
+
+		if (!p1Alive && !p2Alive)
+		{
+			matchWinner = -1;
+			FinishMatch(hWnd, STAGE_LOSE);
+		}
+		else if (!p1Alive)
+		{
+			matchWinner = 1;
+			FinishMatch(hWnd, STAGE_WIN);
+		}
+		else if (!p2Alive)
+		{
+			matchWinner = 0;
+			FinishMatch(hWnd, STAGE_WIN);
+		}
+	}
 }
 
 void TimerUpdate(HWND hWnd, WPARAM wParam, LPARAM lParam)
@@ -754,7 +791,7 @@ void TimerUpdate(HWND hWnd, WPARAM wParam, LPARAM lParam)
 		KillTimer(hWnd, timerId);
 	}
 
-	if (currentStage != NULL && currentStage->stageID >= STAGE_1 && currentStage->stageID <= STAGE_2 && currentStage->timerOn == true) UpdateUnits(hWnd);
+	if (timerId == TIMER_GAMETIMER && currentStage != NULL && currentStage->stageID >= STAGE_1 && currentStage->stageID <= STAGE_2 && currentStage->timerOn == true) UpdateUnits(hWnd);
 
 	//刷新显示
 	InvalidateRect(hWnd, NULL, FALSE);
@@ -1175,6 +1212,36 @@ bool UnitHitsRect(Unit* unit, double left, double top, double right, double bott
 	return collision_from_left || collision_from_right || collision_from_top || collision_from_bottom;
 }
 
+bool IsInFrontOfUnit(Unit* unit, double left, double top, double right, double bottom)
+{
+	const double halfW = 0.5 * UNIT_SIZE_X;
+	const double halfH = 0.5 * UNIT_SIZE_Y;
+
+	bool overlapsNow =
+		unit->x + halfW > left &&
+		unit->x - halfW<right &&
+		unit->y + halfH>top &&
+		unit->y - halfH < bottom;
+
+	if (overlapsNow)
+	{
+		return true;
+	}
+	
+	switch (unit->direction) {
+	case UNIT_DIRECT_LEFT:
+		return right <= unit->x;
+	case UNIT_DIRECT_RIGHT:
+		return left >= unit->x;
+	case UNIT_DIRECT_UP:
+		return bottom <= unit->y;
+	case UNIT_DIRECT_DOWN:
+		return top >= unit->y;
+	default:
+		return false;
+	}
+}
+
 //碰撞检测函数
 // TODO: 碰撞检测 —— 人物会被棋盘边界、砖块和已放下的泡泡挡住
 bool Collision_detection(HWND hWnd, Unit* unit)
@@ -1216,6 +1283,9 @@ bool Collision_detection(HWND hWnd, Unit* unit)
 			double right = left + BG_CELL_WIDTH;
 			double bottom = top + BG_CELL_HEIGHT;
 
+			if (!IsInFrontOfUnit(unit, left, top, right, bottom))
+				continue;
+
 			if (UnitHitsRect(unit, left, top, right, bottom, sidePad, vertPad, true)) {
 				return true;
 			}
@@ -1237,6 +1307,9 @@ bool Collision_detection(HWND hWnd, Unit* unit)
 		double top = bubbleRow * BG_CELL_HEIGHT;
 		double right = left + BG_CELL_WIDTH;
 		double bottom = top + BG_CELL_HEIGHT;
+
+		if (!IsInFrontOfUnit(unit, left, top, right, bottom))
+			continue;
 
 		if (UnitHitsRect(unit, left, top, right, bottom, sidePad, vertPad, true)) {
 			return true;
@@ -1275,6 +1348,57 @@ bool Collision_detection(HWND hWnd, Unit* unit)
 void PlaceBubble(HWND hWnd, Unit* unit)
 {
 	// TODO: 检查放置条件并创建炸弹。
+	if (currentStage == NULL || currentStage->timerOn == false)return;
+	if (unit == NULL || unit->alive == false)return;
+	if (unit->bubblesleft <= 0)return;
+
+	Bubble* newBubble = new Bubble();
+
+	int x = unit->x;
+	int y = unit->y + 0.5 * UNIT_SIZE_Y - 0.5 * BUBBLE_SIZE_Y;
+
+	newBubble->x = BG_CELL_WIDTH * (x / BG_CELL_WIDTH + 0.5);
+	newBubble->y = BG_CELL_HEIGHT * (y / BG_CELL_HEIGHT + 0.5);
+
+	int bubbleCol = newBubble->x / BG_CELL_WIDTH;
+	int bubbleRow = newBubble->y / BG_CELL_HEIGHT;
+
+	if (!InMap(bubbleRow, bubbleCol) || map[bubbleRow][bubbleCol] != 0)
+	{
+		bubbleCol = unit->x / BG_CELL_WIDTH;
+		bubbleRow = unit->y / BG_CELL_HEIGHT;
+	}
+
+	if (!InMap(bubbleRow, bubbleCol) || map[bubbleRow][bubbleCol] != 0)
+	{
+		delete newBubble;
+		return;
+	}
+
+	newBubble->x = bubbleCol * BG_CELL_WIDTH + BG_CELL_WIDTH / 2;
+	newBubble->y = bubbleRow * BG_CELL_HEIGHT + BG_CELL_HEIGHT / 2;
+
+	for (int i = 0;i < (int)bubbles.size();++i)
+	{
+		if (bubbles[i]->x == newBubble->x && bubbles[i]->y == newBubble->y)
+		{
+			delete newBubble;
+			return;
+		}
+	}
+
+	newBubble->count_down_duration = 2500;
+	SetBubblePower(unit, newBubble);
+	newBubble->frame_id = 0;
+	newBubble->frame_colume = 0;
+	newBubble->img = bmp_Bubble;
+	newBubble->timer_id = next_bubble_timer_id++;
+
+	bubbles.push_back(newBubble);
+	SetTimer(hWnd, newBubble->timer_id, newBubble->count_down_duration, NULL);
+
+	unit->bubblesleft--;
+	StartBubbleCooldown(hWnd, unit);
 }
 
 //更新泡泡的帧动画
@@ -1292,6 +1416,78 @@ void UpdateBubbles(HWND hWnd)
 void explode(HWND hWnd, Bubble* bubble)
 {
 	// TODO: 计算爆炸范围，处理阻挡、毁砖、掉落和命中。
+	if (bubble == NULL)return;
+
+	const int rows = (int)(sizeof(map) / sizeof(map[0]));
+	const int cols = (int)(sizeof(map[0]) / sizeof(map[0][0]));
+
+	int centerRow = bubble->y / BG_CELL_HEIGHT;
+	int centerCol = bubble->x / BG_CELL_WIDTH;
+
+	if (!InMap(centerRow, centerCol))return;
+
+	bool flamed[12][12] = { false };
+	flamed[centerRow][centerCol] = true;
+
+	const int dr[4] = { -1,1,0,0 };
+	const int dc[4] = { 0,0,-1,1 };
+
+	for (int dir = 0;dir < 4;++dir)
+	{
+		for (int k = 1;k <= bubble->range;++k)
+		{
+			int r = centerRow + dr[dir] * k;
+			int c = centerCol + dc[dir] * k;
+
+			if (!InMap(r, c))break;
+
+			if (map[r][c] == 2 || map[r][c] == 3)break;
+
+			flamed[r][c] = true;
+
+			if (map[r][c] == 1)
+			{
+				map[r][c] = 0;
+				
+				if (rand() % 2 == 0)
+				{
+					item[r][c] = rand() % 4;
+				}
+
+				break;
+			}
+		}
+	}
+
+	for (int r = 0;r < rows;++r)
+	{
+		for (int c = 0;c < cols;++c)
+		{
+			if (!flamed[r][c])continue;
+
+			Explosion* explosion = new Explosion();
+			explosion->img = bmp_explosion;
+			explosion->x = c * BG_CELL_WIDTH + BG_CELL_WIDTH / 2;
+			explosion->y = r * BG_CELL_HEIGHT + BG_CELL_HEIGHT / 2;
+			explosion->duration = 200;
+			explosion->timer_id = next_explosion_timer_id++;
+
+			explosions.push_back(explosion);
+			SetTimer(hWnd, explosion->timer_id, explosion->duration, NULL);
+		}
+	}
+
+	for (int i = 0;i < (int)units.size();++i)
+	{
+		Unit* unit = units[i];
+
+		int unitRow = unit->y / BG_CELL_HEIGHT;
+		int unitCol = unit->x / BG_CELL_WIDTH;
+
+		ApplyBlastHit(unit, InMap(unitRow, unitCol) && flamed[unitRow][unitCol]);
+	}
+
+	SettleMatch(hWnd);
 }
 
 
@@ -1300,6 +1496,79 @@ void explode(HWND hWnd, Bubble* bubble)
 void DrawResultScreen(HDC hdc_memBuffer, HDC hdc_loadBmp)
 {
 	// TODO: 绘制胜利、失败和超时结算画面。
+	if (currentStage == NULL)return;
+
+	if (currentStage->stageID == STAGE_WIN)
+	{
+		SelectObject(hdc_loadBmp, bmp_Win);
+		TransparentBlt(
+			hdc_memBuffer,
+			(WINDOW_WIDTH - 2 * WIN_SIZE_X) / 2, 200,
+			2 * WIN_SIZE_X, 2 * WIN_SIZE_Y,
+			hdc_loadBmp,
+			0, 0,
+			WIN_SIZE_X, WIN_SIZE_Y,
+			RGB(255, 255, 255)
+			);
+
+		if (matchWinner >= 0 &&
+			matchWinner < (int)units.size() &&
+			units.size() >= 2 &&
+			units[1]->side == UNIT_SIDE_MATE &&
+			units[matchWinner]->img != NULL)
+		{
+			Unit* winner = units[matchWinner];
+			HBITMAP arrow = (matchWinner == 0) ? bmp_Arrow : bmp_Arrow2;
+
+			SelectObject(hdc_loadBmp, arrow);
+			TransparentBlt(
+				hdc_memBuffer,
+				70, 110,
+				ARROW_SIZE_X, ARROW_SIZE_Y,
+				hdc_loadBmp,
+				0, 0,
+				ARROW_SIZE_X, ARROW_SIZE_Y,
+				RGB(255, 255, 255)
+			);
+
+			SelectObject(hdc_loadBmp, winner->img);
+			TransparentBlt(
+				hdc_memBuffer,
+				60, 210,
+				(int)(UNIT_SIZE_X * 2), (int)(UNIT_SIZE_Y * 2),
+				hdc_loadBmp,
+				0, 0,
+				UNIT_BITMAP_SIZE_X, UNIT_BITMAP_SIZE_Y,
+				RGB(255, 255, 255)
+			);
+		}
+	}
+	else if (currentStage->stageID == STAGE_LOSE)
+	{
+		SelectObject(hdc_loadBmp, bmp_Lose);
+		TransparentBlt(
+			hdc_memBuffer,
+			(WINDOW_WIDTH - (int)(1.5 * LOSE_SIZE_X)) / 2, 200,
+			(int)(1.5 * LOSE_SIZE_X), (int)(1.5 * LOSE_SIZE_Y),
+			hdc_loadBmp,
+			0, 0,
+			LOSE_SIZE_X, LOSE_SIZE_Y,
+			RGB(255, 255, 255)
+		);
+	}
+	else if (currentStage->stageID == STAGE_TIMEOUT)
+	{
+		SelectObject(hdc_loadBmp, bmp_TimeOut);
+		TransparentBlt(
+			hdc_memBuffer,
+			(WINDOW_WIDTH - (int)(1.5 * TIMEOUT_SIZE_X)) / 2, 200,
+			(int)(1.5 * TIMEOUT_SIZE_X), (int)(1.5 * TIMEOUT_SIZE_Y),
+			hdc_loadBmp,
+			0, 0,
+			TIMEOUT_SIZE_X, TIMEOUT_SIZE_Y,
+			RGB(255, 255, 255)
+		);
+	}
 }
 
 void DrawGameHud(HDC hdc_memBuffer, HDC hdc_loadBmp)
@@ -1621,6 +1890,15 @@ void OpenPauseMenu(HWND hWnd)
 void ShowResultButtons()
 {
 	// TODO: 设置结算页按钮的显示状态。
+	for (int i = 0;i < (int)buttons.size();++i)
+	{
+		Button* button = buttons[i];
+
+		if (button->buttonID == BUTTON_PLAYAGAIN)
+			button->visible = true;
+		else
+			button->visible = false;
+	}
 }
 
 // TODO: 死亡检测 —— 开局血量传入 1，被炸到即死
@@ -1706,7 +1984,7 @@ void CloseBattleBgm()
 // TODO: 倒计时 —— 开局 90 秒，每秒减 1
 void StartCountdown(HWND hWnd)
 {
-	count_down = 10;
+	count_down = 90;
 	SetTimer(hWnd, TIMER, 1000, NULL);
 }
 
@@ -1716,6 +1994,11 @@ void TickCountdown(HWND hWnd)
 	if (count_down > 0)
 	{
 		count_down--;
+
+		if (count_down == 0)
+		{
+			FinishMatch(hWnd, STAGE_TIMEOUT);
+		}
 	}
 
 }
@@ -1724,12 +2007,23 @@ void TickCountdown(HWND hWnd)
 void StartBubbleCooldown(HWND hWnd, Unit* unit)
 {
 	// TODO: 登记炸弹数量的补充计时。
+	if (unit == NULL)return;
+
+	if (unit->bubblesleft < unit->max_bomb)
+	{
+		BindTimer(cdTimers, hWnd, unit, next_CD_timer_id, 3000);
+	}
 }
 
 // TODO: 泡泡冷却 —— 冷却结束，补回一颗泡泡
 void FinishBubbleCooldown(Unit* unit)
 {
-	unit->bubblesleft++;
+	if (unit == NULL)return;
+
+	if (unit->bubblesleft < unit->max_bomb)
+	{
+		unit->bubblesleft++;
+	}
 }
 
 // TODO: 电脑走位 —— 躲开泡泡的爆炸范围，并朝玩家走近
@@ -1778,13 +2072,37 @@ void ApplyPowerPotion(Unit* unit)
 void SetBubblePower(Unit* unit, Bubble* newBubble)
 {
 	// TODO: 设置本次炸弹的爆炸范围。
+	if (unit == NULL || newBubble == NULL)return;
+
+	if (unit->enhance_bomb > 0)
+	{
+		newBubble->range = 2;
+		unit->enhance_bomb--;
+	}
+	else
+	{
+		newBubble->range = 1;
+	}
 }
 
 // TODO: 死亡检测 —— 血量减到 0 即死亡
 void ApplyBlastHit(Unit* unit, bool inFlame)
 {
 	// TODO: 处理单位受击和死亡状态。
+	if (unit == NULL || unit->alive == false)return;
+
+	if (inFlame)
+	{
+		unit->health--;
+	}
+
+	if (unit->health <= 0)
+	{
+		unit->health = 0;
+		unit->alive = false;
+	}
 }
+
 void Paint(HWND hWnd)
 {
 
