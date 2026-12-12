@@ -1145,6 +1145,74 @@ void UpdateUnits(HWND hWnd)
 
 }
 
+bool MoveUnitStep(HWND hWnd, Unit* unit)
+{
+    if (unit == NULL) return false;
+
+    bool blocked = Collision_detection(hWnd, unit);
+
+    // 水平移动被墙挡住时，尝试自动上下微调，沿墙面滑过去
+    if (blocked &&
+        (unit->direction == UNIT_DIRECT_LEFT ||
+         unit->direction == UNIT_DIRECT_RIGHT))
+    {
+        int neededOffset = 0;
+        int slideSign = 0;
+
+        for (int offset = 2; offset <= 32; offset += 2)
+        {
+            Unit probe = *unit;
+
+            probe.y = unit->y - offset;
+            if (!Collision_detection(hWnd, &probe))
+            {
+                neededOffset = offset;
+                slideSign = -1;
+                break;
+            }
+
+            probe.y = unit->y + offset;
+            if (!Collision_detection(hWnd, &probe))
+            {
+                neededOffset = offset;
+                slideSign = 1;
+                break;
+            }
+        }
+
+        // 每帧只调整一小步，避免看起来像瞬移
+        if (neededOffset > 0)
+        {
+            const int slideStep = 2;
+            int step = (neededOffset < slideStep) ? neededOffset : slideStep;
+            unit->y += slideSign * step;
+        }
+    }
+
+    if (blocked)
+        return false;
+
+    switch (unit->direction)
+    {
+    case UNIT_DIRECT_LEFT:
+        unit->x -= unit->vx;
+        break;
+    case UNIT_DIRECT_UP:
+        unit->y -= unit->vy;
+        break;
+    case UNIT_DIRECT_RIGHT:
+        unit->x += unit->vx;
+        break;
+    case UNIT_DIRECT_DOWN:
+        unit->y += unit->vy;
+        break;
+    default:
+        break;
+    };
+
+    return true;
+}
+
 void MoveUnit(HWND hWnd, Unit* unit, bool keyLeft, bool keyUp, bool keyRight, bool keyDown)
 {
 	if (keyLeft || keyUp || keyRight || keyDown) {
@@ -1170,23 +1238,9 @@ void MoveUnit(HWND hWnd, Unit* unit, bool keyLeft, bool keyUp, bool keyRight, bo
 		unit->frame_sequence = FRAMES_HOLD;
 		unit->frame_count = FRAMES_HOLD_COUNT;
 	}
-	if (unit->state == UNIT_STATE_WALK && Collision_detection(hWnd, unit) == false) {
-		switch (unit->direction) {
-		case UNIT_DIRECT_LEFT:
-			unit->x -= unit->vx;
-			break;
-		case UNIT_DIRECT_UP:
-			unit->y -= unit->vy;
-			break;
-		case UNIT_DIRECT_RIGHT:
-			unit->x += unit->vx;
-			break;
-		case UNIT_DIRECT_DOWN:
-			unit->y += unit->vy;
-			break;
-		default:
-			break;
-		};
+	if (unit->state == UNIT_STATE_WALK)
+	{
+		MoveUnitStep(hWnd, unit);
 	}
 	unit->frame_id++;
 	unit->frame_id = unit->frame_id % unit->frame_count;
@@ -1211,11 +1265,11 @@ void UnitBehaviour_Rival(HWND hWnd) {
 	rival->frame_column = rival->frame_sequence[rival->frame_id];
 }
 
-bool UnitHitsRect(Unit* unit, double left, double top, double right, double bottom, double sidePad, double vertPad, bool countBodyOverlap)
+bool UnitHitsRect(Unit* unit, double left, double top, double right, double bottom, double upPad, double downPad, double vertPad, bool countBodyOverlap)
 {
 	int x = unit->x;
 	int y = unit->y;
-	bool yOverlap = (y - sidePad < top && y + sidePad > top) || (y - sidePad < bottom && y + sidePad > bottom);
+	bool yOverlap = (y - upPad < top && y + downPad > top) || (y - upPad < bottom && y + downPad > bottom);
 	if (countBodyOverlap) {
 		yOverlap = yOverlap || (y >= top && y <= bottom);
 	}
@@ -1270,8 +1324,15 @@ bool Collision_detection(HWND hWnd, Unit* unit)
 	const double halfW = 0.5 * UNIT_SIZE_X;
 	const double halfH = 0.5 * UNIT_SIZE_Y;
 
-	const double sidePad = 0.2 * UNIT_SIZE_Y;
-	const double vertPad = 0.2 * UNIT_SIZE_Y;
+	// 水平移动使用“中心到脚底”的下半身碰撞体：
+	// 允许头顶向上穿模，但不允许下半身横向进入墙体。
+	const double bodyUpPad = 0.0;
+	const double bodyDownPad = 0.5 * UNIT_SIZE_Y;
+
+	// 垂直方向：向下以脚底为界，向上允许头顶适度穿模。
+	const double downVertPad = 0.5 * UNIT_SIZE_Y;
+	const double upVertPad = 0.2 * UNIT_SIZE_Y;
+	const double vertPad = (unit->direction == UNIT_DIRECT_DOWN) ? downVertPad : upVertPad;
 
 	double nextX = unit->x;
 	double nextY = unit->y;
@@ -1300,7 +1361,7 @@ bool Collision_detection(HWND hWnd, Unit* unit)
 			if (!IsInFrontOfUnit(unit, left, top, right, bottom))
 				continue;
 
-			if (UnitHitsRect(unit, left, top, right, bottom, sidePad, vertPad, true)) {
+			if (UnitHitsRect(unit, left, top, right, bottom, bodyUpPad, bodyDownPad, vertPad, true)) {
 				return true;
 			}
 		}
@@ -1325,7 +1386,7 @@ bool Collision_detection(HWND hWnd, Unit* unit)
 		if (!IsInFrontOfUnit(unit, left, top, right, bottom))
 			continue;
 
-		if (UnitHitsRect(unit, left, top, right, bottom, sidePad, vertPad, true)) {
+		if (UnitHitsRect(unit, left, top, right, bottom, bodyUpPad, bodyDownPad, vertPad, true)) {
 			return true;
 		}
 	}
@@ -2206,6 +2267,18 @@ int FindPathFirstDirection(Unit* from, Unit* to)
 	return -1;
 }
 
+int OppositeDirection(int direction)
+{
+	switch (direction)
+	{
+	case UNIT_DIRECT_LEFT:  return UNIT_DIRECT_RIGHT;
+	case UNIT_DIRECT_RIGHT: return UNIT_DIRECT_LEFT;
+	case UNIT_DIRECT_UP:    return UNIT_DIRECT_DOWN;
+	case UNIT_DIRECT_DOWN:  return UNIT_DIRECT_UP;
+	default:                return -1;
+	}
+}
+
 int FindEscapeFirstDirection(Unit* unit)
 {
     if (unit == NULL) return -1;
@@ -2349,6 +2422,7 @@ void ComputerMove(HWND hWnd)
 	static int lastX = -1;
 	static int lastY = -1;
 	static int stuckFrames = 0;
+	static int lastMoveDir = -1;
 
 	if (rival->x == lastX && rival->y == lastY)
 	{
@@ -2427,6 +2501,22 @@ void ComputerMove(HWND hWnd)
 				CanMoveDirection(hWnd, rival, pathDir))
 			{
 				chosen = pathDir;
+
+				// 避免刚走一步就立刻反向，打断上下/左右往返
+				if (pathDir == OppositeDirection(lastMoveDir))
+				{
+					for (int i = 0; i < 4; ++i)
+					{
+						if (dirs[i] == OppositeDirection(lastMoveDir))
+							continue;
+
+						if (CanMoveDirection(hWnd, rival, dirs[i]))
+						{
+							chosen = dirs[i];
+							break;
+						}
+					}
+				}
 			}
 			else
 			{    
@@ -2505,16 +2595,9 @@ void ComputerMove(HWND hWnd)
 	rival->frame_sequence = FRAMES_WALK;
 	rival->frame_count = FRAMES_WALK_COUNT;
 
-	if (!Collision_detection(hWnd, rival))
+	if (MoveUnitStep(hWnd, rival))
 	{
-		switch (chosen)
-		{
-		case UNIT_DIRECT_LEFT: rival->x -= rival->vx;break;
-		case UNIT_DIRECT_RIGHT: rival->x += rival->vx;break;
-		case UNIT_DIRECT_UP: rival->y -= rival->vy;break;
-		case UNIT_DIRECT_DOWN: rival->y += rival->vy;break;
-		default: break;
-		}
+		lastMoveDir = chosen;
 	}
 }
 
