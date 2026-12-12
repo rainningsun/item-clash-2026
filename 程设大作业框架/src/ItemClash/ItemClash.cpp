@@ -2206,6 +2206,97 @@ int FindPathFirstDirection(Unit* from, Unit* to)
 	return -1;
 }
 
+int FindEscapeFirstDirection(Unit* unit)
+{
+    if (unit == NULL) return -1;
+
+    const int rows = (int)(sizeof(map) / sizeof(map[0]));
+    const int cols = (int)(sizeof(map[0]) / sizeof(map[0][0]));
+
+    int startRow = unit->y / BG_CELL_HEIGHT;
+    int startCol = unit->x / BG_CELL_WIDTH;
+
+    if (!InMap(startRow, startCol)) return -1;
+
+    bool visited[12][12] = { false };
+    int firstDir[12][12];
+
+    for (int r = 0; r < rows; ++r)
+        for (int c = 0; c < cols; ++c)
+            firstDir[r][c] = -1;
+
+    int queueRow[144];
+    int queueCol[144];
+    int head = 0;
+    int tail = 0;
+
+    visited[startRow][startCol] = true;
+    queueRow[tail] = startRow;
+    queueCol[tail] = startCol;
+    ++tail;
+
+    const int dr[4] = { -1, 1, 0, 0 };
+    const int dc[4] = { 0, 0, -1, 1 };
+    const int dir[4] = {
+        UNIT_DIRECT_UP,
+        UNIT_DIRECT_DOWN,
+        UNIT_DIRECT_LEFT,
+        UNIT_DIRECT_RIGHT
+    };
+
+    while (head < tail)
+    {
+        int row = queueRow[head];
+        int col = queueCol[head];
+        ++head;
+
+        for (int i = 0; i < 4; ++i)
+        {
+            int nr = row + dr[i];
+            int nc = col + dc[i];
+
+            if (!InMap(nr, nc) || visited[nr][nc])
+                continue;
+
+            if (map[nr][nc] != 0)
+                continue;
+
+            bool hasBubble = false;
+            for (int b = 0; b < (int)bubbles.size(); ++b)
+            {
+                int br = bubbles[b]->y / BG_CELL_HEIGHT;
+                int bc = bubbles[b]->x / BG_CELL_WIDTH;
+
+                if (nr == br && nc == bc)
+                {
+                    hasBubble = true;
+                    break;
+                }
+            }
+
+            if (hasBubble)
+                continue;
+
+            visited[nr][nc] = true;
+
+            if (row == startRow && col == startCol)
+                firstDir[nr][nc] = dir[i];
+            else
+                firstDir[nr][nc] = firstDir[row][col];
+
+            // 找到任意一个不在泡泡爆炸范围内的格子
+            if (!IsCellInBubbleDanger(nr, nc))
+                return firstDir[nr][nc];
+
+            queueRow[tail] = nr;
+            queueCol[tail] = nc;
+            ++tail;
+        }
+    }
+
+    return -1;
+}
+
 void SetAiMoveTarget(Unit* unit, int direction, double& targetX, double& targetY)
 {
 	targetX = unit->x;
@@ -2274,7 +2365,8 @@ void ComputerMove(HWND hWnd)
 	int chosen = -1;
 	bool keepCommitted = false;
 
-	if (committedDir != -1 &&
+	if (!inDanger &&
+		committedDir != -1 &&
 		CanMoveDirection(hWnd, rival, committedDir))
 	{
 		switch (committedDir)
@@ -2296,15 +2388,18 @@ void ComputerMove(HWND hWnd)
 		}
 	}
 	
-	if (keepCommitted)
-	{
-		chosen = committedDir;
-	}
-	else
+	if (inDanger)
 	{
 		committedDir = -1;
-		
-		if (inDanger)
+
+		int escapeDir = FindEscapeFirstDirection(rival);
+
+		if (escapeDir != -1 &&
+			CanMoveDirection(hWnd, rival, escapeDir))
+		{
+			chosen = escapeDir;
+		}
+		else
 		{
 			for (int i = 0;i < 4;++i)
 			{
@@ -2315,8 +2410,17 @@ void ComputerMove(HWND hWnd)
 				}
 			}
 		}
-		else
+	}
+	else if (keepCommitted)
+	{
+		chosen = committedDir;
+	}
+	else
+	{
+		committedDir = -1;
+		
 		{
+
 			int pathDir = FindPathFirstDirection(rival, me);
 
 			if (pathDir != -1 &&
