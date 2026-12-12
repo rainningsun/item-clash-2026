@@ -79,7 +79,8 @@ HBITMAP bmp_Unit_Role4;     //角色4
 HBITMAP bmp_Arrow;          //选角色箭头
 HBITMAP bmp_Arrow2;         //选角色箭头2
 HBITMAP bmp_Background;		//生成的背景图像
-HBITMAP bmp_Bubble;			//泡泡图像资源
+HBITMAP bmp_Bubble;			//泡泡图像资源（玩家1）
+HBITMAP bmp_BubbleP2;		//泡泡图像资源（玩家2/AI）
 HBITMAP bmp_block;			//地图砖块图像
 HBITMAP bmp_explosion;      //爆炸图像
 HBITMAP bmp_solo_side_col;  //单人模式侧栏
@@ -1404,7 +1405,12 @@ void PlaceBubble(HWND hWnd, Unit* unit)
 	SetBubblePower(unit, newBubble);
 	newBubble->frame_id = 0;
 	newBubble->frame_colume = 0;
-	newBubble->img = bmp_Bubble;
+	newBubble->owner = unit->side;
+	newBubble->img = (unit->side == UNIT_SIDE_ME) ? bmp_Bubble : bmp_BubbleP2;
+	if (newBubble->img == NULL)
+	{
+		newBubble->img = bmp_Bubble;
+	}
 	newBubble->timer_id = next_bubble_timer_id++;
 
 	bubbles.push_back(newBubble);
@@ -1846,6 +1852,7 @@ void LoadGameBitmaps(HINSTANCE hInstance)
 	bmp_Arrow = LoadBitmap(hInstance, MAKEINTRESOURCE(IDB_ARROW));
 	bmp_Arrow2 = LoadBitmap(hInstance, MAKEINTRESOURCE(IDB_ARROW2));
 	bmp_Bubble = LoadBitmap(hInstance, MAKEINTRESOURCE(IDB_BUBBLE));
+	bmp_BubbleP2 = LoadBitmap(hInstance, MAKEINTRESOURCE(IDB_BUBBLE_P2));
 	bmp_block = LoadBitmap(hInstance, MAKEINTRESOURCE(IDB_BLOCK));
 	bmp_explosion = LoadBitmap(hInstance, MAKEINTRESOURCE(IDB_EXPLOSION));
 	bmp_solo_side_col = LoadBitmap(hInstance, MAKEINTRESOURCE(IDB_SOLO_SIDE_COL));
@@ -2069,6 +2076,8 @@ bool IsUnitInBubbleDanger(Unit* unit)
 
 bool CanMoveDirection(HWND hWnd, Unit* unit, int direction)
 {
+	bool currentDanger = IsUnitInBubbleDanger(unit);
+	
 	Unit prode = *unit;
 	prode.side = 0;
 	prode.direction = direction;
@@ -2091,10 +2100,137 @@ bool CanMoveDirection(HWND hWnd, Unit* unit, int direction)
 	int nextRow = (int)(ny / BG_CELL_HEIGHT);
 	int nextCol = (int)(nx / BG_CELL_WIDTH);
 
-	if (IsCellInBubbleDanger(nextRow, nextCol))
+	if (!currentDanger && IsCellInBubbleDanger(nextRow, nextCol))
 		return false;
 
 	return true;
+}
+
+int FindPathFirstDirection(Unit* from, Unit* to)
+{
+	if (from == NULL || to == NULL)return -1;
+
+	const int rows = (int)(sizeof(map) / sizeof(map[0]));
+	const int cols = (int)(sizeof(map[0]) / sizeof(map[0][0]));
+
+	int startRow = from->y / BG_CELL_HEIGHT;
+	int startCol = from->x / BG_CELL_WIDTH;
+	int targetRow = to->y / BG_CELL_HEIGHT;
+	int targetCol = to->x / BG_CELL_WIDTH;
+
+	if (!InMap(startRow, startCol) || !InMap(targetRow, targetCol))
+		return -1;
+
+	if (startRow == targetRow && startCol == targetCol)
+		return -1;
+
+	bool visited[12][12] = { false };
+	int firstDir[12][12];
+
+	for (int r = 0;r < rows;++r)
+	{
+		for (int c = 0;c < cols;++c)
+		{
+			firstDir[r][c] = -1;
+		}
+	}
+
+	int queueRow[144];
+	int queueCol[144];
+	int head = 0;
+	int tail = 0;
+
+	visited[startRow][startCol] = true;
+	queueRow[tail] = startRow;
+	queueCol[tail] = startCol;
+	++tail;
+
+	const int dr[4] = { -1,1,0,0 };
+	const int dc[4] = { 0,0,-1,1 };
+	const int dir[4] = {
+		UNIT_DIRECT_UP,
+		UNIT_DIRECT_DOWN,
+		UNIT_DIRECT_LEFT,
+		UNIT_DIRECT_RIGHT
+	};
+
+	while (head < tail)
+	{
+		int row = queueRow[head];
+		int col = queueCol[head];
+		++head;
+
+		for (int i = 0;i < 4;++i)
+		{
+			int nr = row + dr[i];
+			int nc = col + dc[i];
+
+			if (!InMap(nr, nc) || visited[nr][nc])
+				continue;
+
+			if (map[nr][nc] != 0)
+				continue;
+
+			bool hasBubble = false;
+			for (int b = 0;b < (int)bubbles.size();++b)
+			{
+				int br = bubbles[b]->y / BG_CELL_HEIGHT;
+				int bc = bubbles[b]->x / BG_CELL_WIDTH;
+
+				if (nr == br && nc == bc)
+				{
+					hasBubble = true;
+					break;
+				}
+			}
+
+			if (hasBubble)
+				continue;
+
+			visited[nr][nc] = true;
+
+			if (row == startRow && col == startCol)
+				firstDir[nr][nc] = dir[i];
+			else
+				firstDir[nr][nc] = firstDir[row][col];
+
+			if (nr == targetRow && nc == targetCol)
+				return firstDir[nr][nc];
+
+			queueRow[tail] = nr;
+			queueCol[tail] = nc;
+			++tail;
+		}
+	}
+
+	return -1;
+}
+
+void SetAiMoveTarget(Unit* unit, int direction, double& targetX, double& targetY)
+{
+	targetX = unit->x;
+	targetY = unit->y;
+
+	int col = unit->x / BG_CELL_WIDTH;
+	int row = unit->y / BG_CELL_HEIGHT;
+
+	switch (direction)
+	{
+	case UNIT_DIRECT_LEFT:
+		targetX = (col - 1) * BG_CELL_WIDTH + BG_CELL_WIDTH / 2;
+		break;
+	case UNIT_DIRECT_RIGHT:
+		targetX = (col + 1) * BG_CELL_WIDTH + BG_CELL_WIDTH / 2;
+		break;
+	case UNIT_DIRECT_UP:
+		targetY = (row - 1) * BG_CELL_HEIGHT + BG_CELL_HEIGHT / 2;
+		break;
+	case UNIT_DIRECT_DOWN:
+		targetY = (row + 1) * BG_CELL_HEIGHT + BG_CELL_HEIGHT / 2;
+		break;
+	default:
+		break;
+	}
 }
 
 // TODO: 电脑走位 —— 躲开泡泡的爆炸范围，并朝玩家走近
@@ -2116,55 +2252,136 @@ void ComputerMove(HWND hWnd)
 		UNIT_DIRECT_RIGHT
 	};
 
-	bool safe[4];
-	for (int i = 0;i < 4;++i)
-	{
-		safe[i] = CanMoveDirection(hWnd, rival, dirs[i]);
-	}
+	static int committedDir = -1;
+	static double targetX = 0;
+	static double targetY = 0;
+	static int lastX = -1;
+	static int lastY = -1;
+	static int stuckFrames = 0;
 
-	int chosen = -1;
-
-	if (IsUnitInBubbleDanger(rival))
+	if (rival->x == lastX && rival->y == lastY)
 	{
-		for (int i = 0;i < 4;++i)
-		{
-			if (safe[i])
-			{
-				chosen = dirs[i];
-				break;
-			}
-		}
+		++stuckFrames;
 	}
 	else
 	{
-		int bestDist = 1000000;
+		stuckFrames = 0;
+		lastX = rival->x;
+		lastY = rival->y;
+	}
+	
+	bool inDanger = IsUnitInBubbleDanger(rival);
+	int chosen = -1;
+	bool keepCommitted = false;
 
-		for (int i = 0;i < 4;++i)
+	if (committedDir != -1 &&
+		CanMoveDirection(hWnd, rival, committedDir))
+	{
+		switch (committedDir)
 		{
-			if (!safe[i])continue;
-
-			int nx = rival->x;
-			int ny = rival->y;
-
-			switch (dirs[i])
+		case UNIT_DIRECT_LEFT:
+			keepCommitted = (rival->x > targetX);
+			break;
+		case UNIT_DIRECT_RIGHT:
+			keepCommitted = (rival->x < targetX);
+			break;
+		case UNIT_DIRECT_UP:
+			keepCommitted = (rival->y > targetY);
+			break;
+		case UNIT_DIRECT_DOWN:
+			keepCommitted = (rival->y < targetY);
+			break;
+		default:
+			break;
+		}
+	}
+	
+	if (keepCommitted)
+	{
+		chosen = committedDir;
+	}
+	else
+	{
+		committedDir = -1;
+		
+		if (inDanger)
+		{
+			for (int i = 0;i < 4;++i)
 			{
-			case UNIT_DIRECT_LEFT: nx -= (int)rival->vx;break;
-			case UNIT_DIRECT_RIGHT: nx += (int)rival->vx;break;
-			case UNIT_DIRECT_UP: ny -= (int)rival->vy;break;
-			case UNIT_DIRECT_DOWN: ny += (int)rival->vy;break;
-			default: break;
-			}
-
-			int dist =
-				abs(nx / BG_CELL_WIDTH - me->x / BG_CELL_WIDTH) +
-				abs(ny / BG_CELL_HEIGHT - me->y / BG_CELL_HEIGHT);
-
-			if (dist < bestDist)
-			{
-				bestDist = dist;
-				chosen = dirs[i];
+				if (CanMoveDirection(hWnd, rival, dirs[i]))
+				{
+					chosen = dirs[i];
+					break;
+				}
 			}
 		}
+		else
+		{
+			int pathDir = FindPathFirstDirection(rival, me);
+
+			if (pathDir != -1 &&
+				CanMoveDirection(hWnd, rival, pathDir))
+			{
+				chosen = pathDir;
+			}
+			else
+			{    
+				int bestDist = 1000000;
+
+				for (int i = 0;i < 4;++i)
+				{
+					if (!CanMoveDirection(hWnd, rival, dirs[i]))
+						continue;
+
+					int nx = rival->x;
+					int ny = rival->y;
+
+					switch (dirs[i])
+					{
+					case UNIT_DIRECT_LEFT: nx -= (int)rival->vx;break;
+					case UNIT_DIRECT_RIGHT: nx += (int)rival->vx;break;
+					case UNIT_DIRECT_UP: ny -= (int)rival->vy;break;
+					case UNIT_DIRECT_DOWN: ny += (int)rival->vy;break;
+					default: break;
+					}
+
+					int dist =
+						abs(nx / BG_CELL_WIDTH - me->x / BG_CELL_WIDTH) +
+						abs(ny / BG_CELL_HEIGHT - me->y / BG_CELL_HEIGHT);
+
+					if (dist < bestDist)
+					{
+						bestDist = dist;
+						chosen = dirs[i];
+					}
+				}
+			}
+		}
+
+		if (chosen != -1)
+		{
+			committedDir = chosen;
+			SetAiMoveTarget(rival, chosen, targetX, targetY);
+		}
+	}
+
+	if (stuckFrames > 25)
+	{
+		for (int i = 0;i < 4;++i)
+		{
+			if (dirs[i] == chosen)
+				continue;
+
+			if (CanMoveDirection(hWnd, rival, dirs[i]))
+			{
+				chosen = dirs[i];
+				committedDir = chosen;
+				SetAiMoveTarget(rival, chosen, targetX, targetY);
+				break;
+			}
+		}
+
+		stuckFrames = 0;
 	}
 
 	if (chosen == -1)
@@ -2172,6 +2389,9 @@ void ComputerMove(HWND hWnd)
 		rival->state = UNIT_STATE_HOLD;
 		rival->frame_sequence = FRAMES_HOLD;
 		rival->frame_count = FRAMES_HOLD_COUNT;
+
+		committedDir = -1;
+		stuckFrames = 0;
 		return;
 	}
 

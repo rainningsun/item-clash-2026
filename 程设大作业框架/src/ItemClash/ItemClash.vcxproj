@@ -110,6 +110,7 @@
     <Image Include="resources\bomb_enhance.bmp" />
     <Image Include="resources\bomb_expansion.bmp" />
     <Image Include="resources\bubble.bmp" />
+    <Image Include="resources\bubble_p2.bmp" />
     <Image Include="resources\Choose.bmp" />
     <Image Include="resources\Continue.bmp" />
     <Image Include="resources\DUO.bmp" />

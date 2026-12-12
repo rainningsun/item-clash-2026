@@ -210,6 +210,7 @@ struct Bubble
 	int y;								//坐标y
 	int count_down_duration;			//爆炸时长
 	int range;							//爆炸半径
+	int owner;							//放置者阵营（用于区分颜色）
 	int timer_id;						//定时器id
 	int frame_id;
 	int frame_colume;
