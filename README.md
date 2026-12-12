@@ -60,6 +60,7 @@ GitHub 仓库：<https://github.com/rainningsun/item-clash-2026>（Private）
 - `docs/03-答辩PPT大纲.md`：答辩 PPT 逐页大纲
 - `docs/04-自评表.md`：必做/选做功能自评草稿
 - `docs/05-视频脚本.md`：演示视频分镜草稿
+- `docs/06-第3关任务清单.md`：泡泡、爆炸、死亡与胜负的实现清单
 
 ## 已知问题
 
