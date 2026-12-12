@@ -21,7 +21,7 @@ GitHub 仓库：<https://github.com/rainningsun/item-clash-2026>（Private）
 | 暂停界面 | ❌ 未完成 | `OpenPauseMenu`、继续/重开/回标题 |
 | AI | ⚠️ 部分完成 | BFS 寻路、攻击、躲避、与玩家共用碰撞；待最终测试 |
 | 炸弹颜色 | ✅ 已完成 | 玩家蓝色，AI/玩家 2 红色 |
-| 道具 | ❌ 未完成 | 回血、弹药匣、威力、加速 |
+| 道具 | ✅ 已完成 | 回血、弹药匣、威力、加速 |
 | 背景音乐 | ❌ 未完成（选做） | MCI 接口尚未接入 |
 
 ## 编译与运行
@@ -64,6 +64,7 @@ GitHub 仓库：<https://github.com/rainningsun/item-clash-2026>（Private）
 - `docs/05-视频脚本.md`：演示视频分镜草稿
 - `docs/06-第3关任务清单.md`：泡泡、爆炸、死亡与胜负的实现清单
 - `docs/07-第4关AI任务清单.md`：AI 移动与攻击的实现清单
+- `docs/08-第5关道具任务清单.md`：道具系统的实现清单
 
 ## 已知问题
 

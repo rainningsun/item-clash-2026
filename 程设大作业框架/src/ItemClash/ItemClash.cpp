@@ -2720,30 +2720,62 @@ void BasicAttack(HWND hWnd)
 void ApplySpeedPotion(HWND hWnd, Unit* unit)
 {
 	// TODO: 处理加速道具效果。
+	if (unit == NULL)return;
+
+	unit->vx += 3;
+	unit->vy += 3;
+
+	BindTimer(speedTimers, hWnd, unit, next_speedup_timer_id, 3000);
 }
 
 // TODO: 加速药水 —— 约 3 秒后把这次提高的移速减回
 void EndSpeedPotion(Unit* unit)
 {
 	// TODO: 结束加速效果。
+	if (unit == NULL)return;
+
+	unit->vx -= 3;
+	unit->vy -= 3;
 }
 
 // TODO: 死亡检测 —— 拾取爱心后加 1 点血，上限 3，因此要多挨几下
 void ApplyHeart(Unit* unit)
 {
 	// TODO: 处理回血道具效果。
+	if (unit == NULL)return;
+
+	if (unit->health < MAX_HEALTH)
+		unit->health++;
 }
 
 // TODO: 弹药匣 —— 拾取后可同时放置的泡泡数加 1，上限 3
 void ApplyAmmoBox(Unit* unit)
 {
 	// TODO: 处理弹药匣效果。
+	if (unit == NULL)return;
+
+	if (unit->max_bomb < MAX_BOMB)
+	{
+		unit->max_bomb++;
+		unit->bubblesleft++;
+	}
 }
 
 // TODO: 威力药水 —— 拾取后获得加强次数，下一颗泡泡爆炸范围变为 2 格
 void ApplyPowerPotion(Unit* unit)
 {
 	// TODO: 处理威力药水效果。
+	if (unit == NULL)return;
+
+	if (unit->bubblesleft < unit->max_bomb)
+	{
+		unit->enhance_bomb++;
+		unit->bubblesleft++;
+	}
+	else
+	{
+		unit->enhance_bomb++;
+	}
 }
 
 // TODO: 威力药水 —— 有加强次数时本颗泡泡范围为 2，并消耗一次
