@@ -683,6 +683,15 @@ void ResetMapAndItems()
 void PlayBgm(const wchar_t* alias, const wchar_t* openCmd)
 {
 	// TODO: 播放指定的背景音乐。
+	wchar_t cmd[160];
+
+	wsprintf(cmd, L"close %s", alias);
+	mciSendString(cmd, 0, 0, 0);
+
+	mciSendString(openCmd, 0, 0, 0);
+
+	wsprintf(cmd, L"play %s repeat", alias);
+	mciSendString(cmd, 0, 0, 0);
 }
 
 void BindTimer(vector<TimerBind>& binds, HWND hWnd, Unit* unit, int& nextId, int elapse)
@@ -2204,30 +2213,37 @@ void PlaceBubbleByKey(HWND hWnd, WPARAM key)
 void PlayMenuBgm()
 {
 	// TODO: 播放菜单背景音乐。
+	mciSendString(L"close bgm2", 0, 0, 0);
+	PlayBgm(L"bgm1", L"open resources\\bgm1.mp3 alias bgm1");
 }
 
 // TODO: 背景音乐 —— 进入对局后循环播放 bgm2
 void PlayBattleBgm()
 {
 	// TODO: 播放对局背景音乐。
+	mciSendString(L"close bgm1", 0, 0, 0);
+	PlayBgm(L"bgm2", L"open resources\\bgm2.mp3 alias bgm2");
 }
 
 // TODO: 背景音乐 —— 暂停时停止对局音乐，继续时再接着播
 void StopBattleBgm()
 {
 	// TODO: 暂停对局背景音乐。
+	mciSendString(L"stop bgm2", 0, 0, 0);
 }
 
 // TODO: 背景音乐 —— 继续游戏时接着播放对局音乐
 void ResumeBattleBgm()
 {
 	// TODO: 继续播放对局背景音乐。
+	mciSendString(L"resume bgm2", 0, 0, 0);
 }
 
 // TODO: 背景音乐 —— 离开对局或进入结算时关闭对局音乐
 void CloseBattleBgm()
 {
 	// TODO: 关闭对局背景音乐。
+	mciSendString(L"close bgm2", 0, 0, 0);
 }
 
 // TODO: 倒计时 —— 开局 90 秒，每秒减 1
