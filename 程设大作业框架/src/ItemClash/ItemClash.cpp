@@ -42,7 +42,7 @@ void StartBubbleCooldown(HWND hWnd, Unit* unit);          // 场景交互-泡泡
 void FinishBubbleCooldown(Unit* unit);                    // 场景交互-冷却结束，补回一颗泡泡
 
 #define MAX_LOADSTRING 100
-#define MAX_ROLE_NUM   4    //最大角色数量
+#define MAX_ROLE_NUM       5    //最大角色数量（4 个主角 + 小魔鬼）
 #define MAX_HEALTH     3    //最大生命值
 #define MAX_BOMB       3    //最大弹匣容量
 #define TIMER          5001 //游戏内计时器ID
@@ -105,9 +105,10 @@ HBITMAP bmp_9;
 
 Stage* currentStage = NULL; //当前场景状态
 vector<Unit*> units;		//单位
-vector<HBITMAP> roles;      //四个角色
-int pointer[] = {1,0,0,0};  //记录选角色时箭头指向的角色
-int pointer2[] = {0,1,0,0};  //记录玩家2选角色时箭头指向的角色
+vector<HBITMAP> roles;      //五个角色：4 个主角 + 小魔鬼
+int pointer[] = {1,0,0,0,0};  //记录选角色时箭头指向的角色
+int pointer2[] = {0,1,0,0,0};  //记录玩家2选角色时箭头指向的角色
+int pointerAI[] = {0,1,0,0,0}; //单人模式 AI 对手选择（默认第 2 个主角）
 int duoRoleNum = 2;          //双人选角页的可选角色数
 vector<HBITMAP> items;      //四种道具（回血，加强炸弹，扩充弹匣，加速）
 vector<HBITMAP> nums;       //九个数字
@@ -367,6 +368,7 @@ void InitGame(HWND hWnd, WPARAM wParam, LPARAM lParam)
 	roles.push_back(bmp_Unit_Role2);
 	roles.push_back(bmp_Unit_Role3);
 	roles.push_back(bmp_Unit_Role4);
+	roles.push_back(bmp_Unit_Rival);
 	items.push_back(bmp_speedup);
 	items.push_back(bmp_heart);
 	items.push_back(bmp_bomb_expansion);
@@ -452,10 +454,12 @@ void KeyDown(HWND hWnd, WPARAM wParam, LPARAM lParam)
 		break;
 	case 'A':
 		keyADown = true;
+		if (currentStage->stageID == STAGE_CHOOSE1) UpdateArrow(hWnd);
 		if (currentStage->stageID == STAGE_CHOOSE2 && P1done == false) UpdateArrow(hWnd);
 		break;
 	case 'D':
 		keyDDown = true;
+		if (currentStage->stageID == STAGE_CHOOSE1) UpdateArrow(hWnd);
 		if (currentStage->stageID == STAGE_CHOOSE2 && P1done == false) UpdateArrow(hWnd);
 		break;
 	case 'W':
@@ -879,6 +883,16 @@ Unit* CreateUnit(int side, int x, int y, int health, int max_bomb)
 	}
 	else if (side == UNIT_SIDE_RIVAL) {
 		unit->img = bmp_Unit_Rival;
+
+		for (int i = 0; i < MAX_ROLE_NUM; i++)
+		{
+			if (pointerAI[i] == 1)
+			{
+				unit->img = roles[i];
+				break;
+			}
+		}
+
 		unit->direction = UNIT_DIRECT_LEFT;
 		unit->vx = 3;
 		unit->vy = 3;
@@ -917,8 +931,9 @@ void InitStage(HWND hWnd, int stageID)
 	if (stageID == STAGE_STARTMENU) {
 		ClearMatch(hWnd);
 		ResetMapAndItems();
-		pointer[0] = 1; pointer[1] = 0; pointer[2] = 0; pointer[3] = 0;
-		pointer2[0] = 0; pointer2[1] = 1; pointer2[2] = 0; pointer2[3] = 0;
+		pointer[0] = 1; pointer[1] = 0; pointer[2] = 0; pointer[3] = 0; pointer[4] = 0;
+		pointer2[0] = 0; pointer2[1] = 1; pointer2[2] = 0; pointer2[3] = 0; pointer2[4] = 0;
+		pointerAI[0] = 0; pointerAI[1] = 1; pointerAI[2] = 0; pointerAI[3] = 0; pointerAI[4] = 0;
 		P1done = false;
 		P2done = false;
 		currentStage->timerOn = false;
@@ -960,6 +975,13 @@ void InitStage(HWND hWnd, int stageID)
 		pointer[1] = 0;
 		pointer[2] = 0;
 		pointer[3] = 0;
+		pointer[4] = 0;
+
+		pointerAI[0] = 0;
+		pointerAI[1] = 1;
+		pointerAI[2] = 0;
+		pointerAI[3] = 0;
+		pointerAI[4] = 0;
 
 		P1done = false;
 		P2done = false;
@@ -978,13 +1000,15 @@ void InitStage(HWND hWnd, int stageID)
 		pointer[1] = 0;
 		pointer[2] = 0;
 		pointer[3] = 0;
+		pointer[4] = 0;
 
 		pointer2[0] = 0;
 		pointer2[1] = 1;
 		pointer2[2] = 0;
 		pointer2[3] = 0;
+		pointer2[4] = 0;
 
-		duoRoleNum = 4;
+		duoRoleNum = 5;
 		P1done = false;
 		P2done = false;
 
@@ -1068,26 +1092,87 @@ void UpdateArrow(HWND hWnd)
 	//单人选角色
 	if (currentStage->stageID == STAGE_CHOOSE1)
 	{
+		// 玩家左右键：可在 4 个主角 + 小魔鬼中选择，跳过 AI 当前选中的角色
 		if (keyRightDown)
 		{
-			for (int i=0; i<MAX_ROLE_NUM; i++)
+			for (int i = 0; i < MAX_ROLE_NUM; i++)
 			{
 				if (pointer[i] == 1)
 				{
-					pointer[i] = 0;
-					pointer[(i+1)%MAX_ROLE_NUM] = 1;
+					for (int step = 1; step <= MAX_ROLE_NUM; step++)
+					{
+						int next = (i + step) % MAX_ROLE_NUM;
+						if (pointerAI[next] == 0)
+						{
+							pointer[i] = 0;
+							pointer[next] = 1;
+							break;
+						}
+					}
 					break;
 				}
 			}
 		}
+
 		if (keyLeftDown)
 		{
-			for (int i=0; i<MAX_ROLE_NUM; i++)
+			for (int i = 0; i < MAX_ROLE_NUM; i++)
 			{
 				if (pointer[i] == 1)
 				{
-					pointer[i] = 0;
-					pointer[((i-1)%MAX_ROLE_NUM+MAX_ROLE_NUM)%MAX_ROLE_NUM] = 1;
+					for (int step = 1; step <= MAX_ROLE_NUM; step++)
+					{
+						int next = ((i - step) % MAX_ROLE_NUM + MAX_ROLE_NUM) % MAX_ROLE_NUM;
+						if (pointerAI[next] == 0)
+						{
+							pointer[i] = 0;
+							pointer[next] = 1;
+							break;
+						}
+					}
+					break;
+				}
+			}
+		}
+
+		// A/D 选择 AI：可以选 4 个主角或小魔鬼，跳过玩家已选角色
+		if (keyDDown)
+		{
+			for (int i = 0; i < MAX_ROLE_NUM; i++)
+			{
+				if (pointerAI[i] == 1)
+				{
+					for (int step = 1; step <= MAX_ROLE_NUM; step++)
+					{
+						int next = (i + step) % MAX_ROLE_NUM;
+						if (pointer[next] == 0)
+						{
+							pointerAI[i] = 0;
+							pointerAI[next] = 1;
+							break;
+						}
+					}
+					break;
+				}
+			}
+		}
+
+		if (keyADown)
+		{
+			for (int i = 0; i < MAX_ROLE_NUM; i++)
+			{
+				if (pointerAI[i] == 1)
+				{
+					for (int step = 1; step <= MAX_ROLE_NUM; step++)
+					{
+						int next = ((i - step) % MAX_ROLE_NUM + MAX_ROLE_NUM) % MAX_ROLE_NUM;
+						if (pointer[next] == 0)
+						{
+							pointerAI[i] = 0;
+							pointerAI[next] = 1;
+							break;
+						}
+					}
 					break;
 				}
 			}
@@ -2896,6 +2981,32 @@ void ApplyBlastHit(Unit* unit, bool inFlame)
 	}
 }
 
+void DrawSelectionLabel(HDC hdc, int centerX, int y, const wchar_t* text, COLORREF color)
+{
+    HFONT font = CreateFontW(
+        24, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei");
+
+    HFONT oldFont = (HFONT)SelectObject(hdc, font);
+    SetBkMode(hdc, TRANSPARENT);
+
+    int len = lstrlenW(text);
+    SIZE size;
+    GetTextExtentPoint32W(hdc, text, len, &size);
+    int x = centerX - size.cx / 2;
+
+    // 黑色阴影 + 彩色文字
+    SetTextColor(hdc, RGB(0, 0, 0));
+    TextOutW(hdc, x + 2, y + 2, text, len);
+
+    SetTextColor(hdc, color);
+    TextOutW(hdc, x, y, text, len);
+
+    SelectObject(hdc, oldFont);
+    DeleteObject(font);
+}
+
 void Paint(HWND hWnd)
 {
 
@@ -2943,35 +3054,95 @@ void Paint(HWND hWnd)
 			0,0,                    //位图上绘制起点
 			CHOOSEHELP1_SIZE_X, CHOOSEHELP1_SIZE_Y,   //位图上绘制宽度高度
 			RGB(255,255,255));
-		//绘制四个角色
+		//绘制五个角色：4 个主角 + 小魔鬼
 		for (int i=0; i<roles.size(); i++)
 		{
 			SelectObject(hdc_loadBmp, roles[i]);
 			TransparentBlt(
 			hdc_memBuffer,
-			50 + i * 225,200,                    //界面上起始绘制点
-			3 * UNIT_SIZE_X, 3 * UNIT_SIZE_Y,    //界面上绘制宽度高度
+			31 + i * 190, 200,                    //界面上起始绘制点
+			3 * UNIT_SIZE_X, 3 * UNIT_SIZE_Y,     //界面上绘制宽度高度
 			hdc_loadBmp,
 			0,0,                    //位图上绘制起点
 			UNIT_BITMAP_SIZE_X, UNIT_BITMAP_SIZE_Y,   //位图上绘制宽度高度
 			RGB(255,255,255));
 		}
-		//绘制箭头
+
+		//玩家箭头：可以在 4 个主角 + 小魔鬼中选择
 		for (int i=0; i < MAX_ROLE_NUM; i++)
 		{
 			if (pointer[i] == 1)
 			{
+				int arrowX = 31 + i * 190 + (int)((3 * UNIT_SIZE_X - ARROW_SIZE_X) / 2);
+
 				SelectObject(hdc_loadBmp, bmp_Arrow);
 				TransparentBlt(
 					hdc_memBuffer,
-					125 + i * 225 ,100,                    //界面上起始绘制点
-					ARROW_SIZE_X, ARROW_SIZE_Y,    //界面上绘制宽度高度
+					arrowX, 100,
+					ARROW_SIZE_X, ARROW_SIZE_Y,
 					hdc_loadBmp,
-					0,0,                    //位图上绘制起点
-					ARROW_SIZE_X, ARROW_SIZE_Y,   //位图上绘制宽度高度
+					0,0,
+					ARROW_SIZE_X, ARROW_SIZE_Y,
 					RGB(255,255,255));
 				break;
 			}
+		}
+
+		//AI 箭头：可以指向 4 个主角或小魔鬼
+		for (int i=0; i < MAX_ROLE_NUM; i++)
+		{
+			if (pointerAI[i] == 1)
+			{
+				int arrowX = 31 + i * 190 + (int)((3 * UNIT_SIZE_X - ARROW_SIZE_X) / 2);
+
+				SelectObject(hdc_loadBmp, bmp_Arrow2);
+				TransparentBlt(
+					hdc_memBuffer,
+					arrowX, 100,
+					ARROW_SIZE_X, ARROW_SIZE_Y,
+					hdc_loadBmp,
+					0,0,
+					ARROW_SIZE_X, ARROW_SIZE_Y,
+					RGB(255,255,255));
+				break;
+			}
+		}
+
+		int playerIndex = -1;
+		int aiIndex = -1;
+
+		for (int i = 0; i < MAX_ROLE_NUM; i++)
+		{
+			if (pointer[i] == 1)
+			{
+				playerIndex = i;
+				break;
+			}
+		}
+
+		for (int i = 0; i < MAX_ROLE_NUM; i++)
+		{
+			if (pointerAI[i] == 1)
+			{
+				aiIndex = i;
+				break;
+			}
+		}
+
+		if (playerIndex >= 0)
+		{
+			int x = 31 + playerIndex * 190
+				+ (int)((3 * UNIT_SIZE_X - ARROW_SIZE_X) / 2)
+				+ ARROW_SIZE_X / 2;
+			DrawSelectionLabel(hdc_memBuffer, x, 66, L"玩家", RGB(255, 220, 0));
+		}
+
+		if (aiIndex >= 0)
+		{
+			int x = 31 + aiIndex * 190
+				+ (int)((3 * UNIT_SIZE_X - ARROW_SIZE_X) / 2)
+				+ ARROW_SIZE_X / 2;
+			DrawSelectionLabel(hdc_memBuffer, x, 66, L"AI", RGB(0, 180, 255));
 		}
 	}
 	//双人选角色界面
@@ -3001,57 +3172,100 @@ void Paint(HWND hWnd)
 			0,0,                    //位图上绘制起点
 			CHOOSEHELP2_SIZE_X, CHOOSEHELP2_SIZE_Y,   //位图上绘制宽度高度
 			RGB(255,255,255));
-		//先画前两个角色。第 3、第 4 个在 DrawExtraDuoRoles 里，由学生实现
-		for (int i=0; i<2; i++)
+		//绘制五个角色：4 个主角 + 小魔鬼
+		for (int i=0; i<roles.size(); i++)
 		{
 			SelectObject(hdc_loadBmp, roles[i]);
 			TransparentBlt(
 			hdc_memBuffer,
-			50 + i * 225,200,                    //界面上起始绘制点
-			3 * UNIT_SIZE_X, 3 * UNIT_SIZE_Y,    //界面上绘制宽度高度
+			31 + i * 190, 200,                    //界面上起始绘制点
+			3 * UNIT_SIZE_X, 3 * UNIT_SIZE_Y,     //界面上绘制宽度高度
 			hdc_loadBmp,
 			0,0,                    //位图上绘制起点
 			UNIT_BITMAP_SIZE_X, UNIT_BITMAP_SIZE_Y,   //位图上绘制宽度高度
 			RGB(255,255,255));
 		}
-		duoRoleNum = 2;
-		DrawExtraDuoRoles(hdc_memBuffer, hdc_loadBmp);
+
+		duoRoleNum = 5;
 		int roleNum = duoRoleNum;
 		KeepDuoPointerInRange(pointer, pointer2, roleNum);
 		KeepDuoPointerInRange(pointer2, pointer, roleNum);
-		//绘制箭头1
+
+		//绘制玩家1箭头
 		for (int i=0; i < roleNum; i++)
 		{
 			if (pointer[i] == 1)
 			{
+				int arrowX = 31 + i * 190 + (int)((3 * UNIT_SIZE_X - ARROW_SIZE_X) / 2);
+
 				SelectObject(hdc_loadBmp, bmp_Arrow);
 				TransparentBlt(
 					hdc_memBuffer,
-					125 + i * 225 ,100,                    //界面上起始绘制点
-					ARROW_SIZE_X, ARROW_SIZE_Y,    //界面上绘制宽度高度
+					arrowX, 100,
+					ARROW_SIZE_X, ARROW_SIZE_Y,
 					hdc_loadBmp,
-					0,0,                    //位图上绘制起点
-					ARROW_SIZE_X, ARROW_SIZE_Y,   //位图上绘制宽度高度
+					0,0,
+					ARROW_SIZE_X, ARROW_SIZE_Y,
 					RGB(255,255,255));
 				break;
 			}
 		}
-		//绘制箭头2
+
+		//绘制玩家2箭头
 		for (int i=0; i < roleNum; i++)
 		{
 			if (pointer2[i] == 1)
 			{
+				int arrowX = 31 + i * 190 + (int)((3 * UNIT_SIZE_X - ARROW_SIZE_X) / 2);
+
 				SelectObject(hdc_loadBmp, bmp_Arrow2);
 				TransparentBlt(
 					hdc_memBuffer,
-					125 + i * 225 ,100,                    //界面上起始绘制点
-					ARROW_SIZE_X, ARROW_SIZE_Y,    //界面上绘制宽度高度
+					arrowX, 100,
+					ARROW_SIZE_X, ARROW_SIZE_Y,
 					hdc_loadBmp,
-					0,0,                    //位图上绘制起点
-					ARROW_SIZE_X, ARROW_SIZE_Y,   //位图上绘制宽度高度
+					0,0,
+					ARROW_SIZE_X, ARROW_SIZE_Y,
 					RGB(255,255,255));
 				break;
 			}
+		}
+
+		int p1Index = -1;
+		int p2Index = -1;
+
+		for (int i = 0; i < MAX_ROLE_NUM; i++)
+		{
+			if (pointer[i] == 1)
+			{
+				p1Index = i;
+				break;
+			}
+		}
+
+		for (int i = 0; i < MAX_ROLE_NUM; i++)
+		{
+			if (pointer2[i] == 1)
+			{
+				p2Index = i;
+				break;
+			}
+		}
+
+		if (p1Index >= 0)
+		{
+			int x = 31 + p1Index * 190
+				+ (int)((3 * UNIT_SIZE_X - ARROW_SIZE_X) / 2)
+				+ ARROW_SIZE_X / 2;
+			DrawSelectionLabel(hdc_memBuffer, x, 66, L"玩家1", RGB(255, 220, 0));
+		}
+
+		if (p2Index >= 0)
+		{
+			int x = 31 + p2Index * 190
+				+ (int)((3 * UNIT_SIZE_X - ARROW_SIZE_X) / 2)
+				+ ARROW_SIZE_X / 2;
+			DrawSelectionLabel(hdc_memBuffer, x, 66, L"玩家2", RGB(0, 180, 255));
 		}
 	}
 	if (currentStage->stageID >= STAGE_1 && currentStage->stageID <= STAGE_2) //TODO：添加多个游戏场景
