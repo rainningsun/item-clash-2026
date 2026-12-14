@@ -67,9 +67,11 @@ GitHub 仓库：<https://github.com/rainningsun/item-clash-2026>（Private）
 │  └─ src/
 │     └─ ItemClash/         # 游戏源码与资源
 ├─ docs/                    # 开发过程、设计文档、截图与最终展示材料
-│  ├─ icons/                # 新增道具像素图标
+│  ├─ icons/                # 新增道具像素图标与视频封面
 │  ├─ screenshots/          # 必截页面截图与新增道具图标预览
-│  └─ 道具大作战_答辩PPT.pptx
+│  ├─ 设计文档.docx / 设计文档.pdf
+│  ├─ 道具大作战_答辩PPT.pptx
+│  └─ 道具大作战_演示视频.mp4
 ├─ README.md
 └─ .gitignore
 ```
@@ -87,10 +89,10 @@ GitHub 仓库：<https://github.com/rainningsun/item-clash-2026>（Private）
 
 ## 提交材料
 
-- 设计文档：`docs/02-设计文档.md`
-- 答辩 PPT：`docs/道具大作战_答辩PPT.pptx`（10 页，4:3，沿用课程模板风格）
+- 设计文档：`docs/设计文档.docx`、`docs/设计文档.pdf`、`程设大作业框架/doc/设计文档.doc`（2 页，按官方模板）
+- 答辩 PPT：`docs/道具大作战_答辩PPT.pptx`（10 页，4:3，第 10 页已嵌入演示视频）
 - 官方自评表：`程设大作业框架/doc/大作业自评表.xlsx`
-- 演示视频：待录制（脚本见 `docs/05-视频脚本.md`）
+- 演示视频：`docs/道具大作战_演示视频.mp4`（2:52，已嵌入 PPT 第 10 页）
 - 必截截图：`docs/screenshots/`
 
 ## 已知限制
