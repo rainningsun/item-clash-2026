@@ -4,7 +4,8 @@
 #include "ItemClash.h"
 using namespace std;
 
-void LoadGameBitmaps(HINSTANCE hInstance);                 //资源载入：背景、按钮、角色、道具等图片
+void LoadGameBitmaps(HINSTANCE hInstance);
+void InitSeasonBlockBitmaps(HWND hWnd);                 // 生成春、夏、秋、冬四套地图图块
 void ShowTitleButtons();                                  // 标题界面-显示游戏标题和开始按钮
 void ShowHelpButtons();                                   // 帮助界面-显示易于理解的游戏玩法/教程，有返回标题界面按钮
 void OpenPauseMenu(HWND hWnd);                            // 暂停界面-暂停对局，停止音乐，显示继续、重开、回标题
@@ -22,7 +23,8 @@ void ResumeBattleBgm();                                   // 音乐交互-继续
 void CloseBattleBgm();                                    // 音乐交互-离开对局时关闭对局音乐
 
 void PlaceBubbleByKey(HWND hWnd, WPARAM key);             // 玩家交互-双人模式空格放玩家1的泡泡，回车放玩家2的泡泡
-void ApplyBlastHit(Unit* unit, bool inFlame);             // 玩家交互-玩家/AI被泡泡炸到则扣血，血量为 0 则死亡
+void ApplyBlastHit(Unit* unit, bool inFlame);
+bool HasEscapeAfterBomb(Unit* unit, int range);             // 玩家交互-玩家/AI被泡泡炸到则扣血，血量为 0 则死亡
 
 void BasicAttack(HWND hWnd);                              // AI交互-电脑距离够近时放置泡泡
 void ComputerMove(HWND hWnd);                             // AI交互-电脑躲开爆炸范围，并朝玩家走近
@@ -41,6 +43,13 @@ void TickCountdown(HWND hWnd);                            // 场景交互-每秒
 void StartBubbleCooldown(HWND hWnd, Unit* unit);          // 场景交互-泡泡没到上限时，约 3 秒后补回一颗
 void FinishBubbleCooldown(Unit* unit);                    // 场景交互-冷却结束，补回一颗泡泡
 
+#define MAP_COUNT 4
+#define SEASON_COUNT 4
+#define FLOOR_VARIANT_COUNT 4
+#define SEASON_TILE_COUNT 7
+
+const double BLAST_HIT_HALF_W = 30.0;
+const double BLAST_HIT_HALF_H = 30.0;
 #define MAX_LOADSTRING 100
 #define MAX_ROLE_NUM       5    //最大角色数量（4 个主角 + 小魔鬼）
 #define MAX_HEALTH     3    //最大生命值
@@ -81,7 +90,10 @@ HBITMAP bmp_Arrow2;         //选角色箭头2
 HBITMAP bmp_Background;		//生成的背景图像
 HBITMAP bmp_Bubble;			//泡泡图像资源（玩家1）
 HBITMAP bmp_BubbleP2;		//泡泡图像资源（玩家2/AI）
-HBITMAP bmp_block;			//地图砖块图像
+HBITMAP bmp_block;
+HBITMAP bmp_blockSeason[SEASON_COUNT]; // spring/summer/autumn/winter block sheets
+int currentSeason = 0;      // 0 spring, 1 summer, 2 autumn, 3 winter
+int aiForcedEscapeDir = -1; // straight escape direction chosen before AI bomb placement
 HBITMAP bmp_explosion;      //爆炸图像
 HBITMAP bmp_solo_side_col;  //单人模式侧栏
 HBITMAP bmp_duo_side_col;   //双人模式侧栏
@@ -167,19 +179,70 @@ int map[][12] = {
 	{0,0,0,0,0,0,0,0,0,0,0,0},
 };
 //初始地图
-int map1[][12] = {
-	{0,0,0,0,0,0,0,0,0,0,0,0}, // 0
-	{0,0,0,0,0,0,0,0,0,0,0,0}, // 1  玩家1出生在 (1,1)
-	{0,0,0,1,0,3,1,0,3,1,0,0}, // 2
-	{0,0,1,0,0,1,0,0,1,0,0,0}, // 3
-	{0,0,3,0,2,3,0,2,3,0,0,0}, // 4
-	{0,0,1,0,0,1,0,0,1,0,0,0}, // 5
-	{0,0,3,1,0,3,1,0,3,1,0,0}, // 6
-	{0,0,1,0,0,1,0,0,1,0,0,0}, // 7
-	{0,0,3,0,2,3,0,2,3,0,0,0}, // 8
-	{0,0,0,0,0,0,0,0,0,0,0,0}, // 9
-	{0,0,0,0,0,0,0,0,0,0,0,0}, // 10 玩家2/AI出生在 (10,8)
-	{0,0,0,0,0,0,0,0,0,0,0,0}, // 11
+int mapTemplates[MAP_COUNT][12][12] = {
+	// Map 1: spring garden (38 breakable bricks, mixed trees and fixed blocks)
+	{
+		{2,2,2,2,2,2,2,2,2,2,2,2},
+		{2,0,0,1,1,0,1,1,0,1,0,2},
+		{2,0,0,0,1,0,0,0,0,1,0,2},
+		{2,1,1,1,0,2,0,3,1,1,0,2},
+		{2,1,0,0,1,0,3,0,2,0,1,2},
+		{2,1,0,1,0,0,1,0,0,1,0,2},
+		{2,0,1,0,0,1,0,0,1,0,1,2},
+		{2,1,0,2,0,3,0,1,0,0,1,2},
+		{2,0,1,1,3,0,2,0,1,1,1,2},
+		{2,0,1,0,0,0,0,1,0,0,0,2},
+		{2,0,1,0,1,1,0,1,1,0,0,2},
+		{2,2,2,2,2,2,2,2,2,2,2,2}
+	},
+
+	// Map 2: summer beach (38 breakable bricks, mixed trees and fixed blocks)
+	{
+		{2,2,2,2,2,2,2,2,2,2,2,2},
+		{2,1,0,1,1,0,0,1,1,0,1,2},
+		{2,0,0,1,0,3,0,2,0,0,0,2},
+		{2,1,1,1,0,0,1,0,1,1,1,2},
+		{2,0,0,0,2,0,1,0,3,0,0,2},
+		{2,2,0,1,1,0,0,1,1,0,3,2},
+		{2,3,0,1,1,0,0,1,1,0,2,2},
+		{2,0,0,3,0,1,0,2,0,0,0,2},
+		{2,1,1,1,0,1,0,0,1,1,1,2},
+		{2,0,0,0,2,0,3,0,1,0,0,2},
+		{2,1,0,1,1,0,0,1,1,0,1,2},
+		{2,2,2,2,2,2,2,2,2,2,2,2}
+	},
+
+	// Map 3: autumn forest (44 breakable bricks, mixed trees and fixed blocks)
+	{
+		{2,2,2,2,2,2,2,2,2,2,2,2},
+		{2,1,1,0,1,2,1,1,0,1,1,2},
+		{2,0,0,0,1,0,3,0,1,0,0,2},
+		{2,0,0,1,1,0,0,1,1,0,1,2},
+		{2,1,1,0,2,0,1,0,0,1,3,2},
+		{2,0,1,1,0,3,0,2,0,1,1,2},
+		{2,1,1,0,2,0,3,0,1,1,0,2},
+		{2,3,1,0,0,1,0,2,0,1,1,2},
+		{2,1,0,1,1,0,0,1,1,0,0,2},
+		{2,0,0,1,0,3,0,1,0,0,0,2},
+		{2,1,1,0,1,1,2,1,0,1,1,2},
+		{2,2,2,2,2,2,2,2,2,2,2,2}
+	},
+
+	// Map 4: winter snowfield (36 breakable bricks, mixed trees and fixed blocks)
+	{
+		{2,2,2,2,2,2,2,2,2,2,2,2},
+		{2,0,1,1,0,1,1,0,1,1,0,2},
+		{2,0,0,0,0,0,2,0,3,0,0,2},
+		{2,1,1,1,0,1,1,0,1,1,1,2},
+		{2,1,1,0,0,3,0,2,0,0,1,2},
+		{2,0,1,0,2,0,0,0,0,3,0,2},
+		{2,0,3,0,0,0,0,2,0,1,0,2},
+		{2,1,0,0,2,0,3,0,0,1,1,2},
+		{2,1,1,1,0,1,1,0,1,1,1,2},
+		{2,0,0,3,0,2,0,0,0,0,0,2},
+		{2,0,1,1,0,1,1,0,1,1,0,2},
+		{2,2,2,2,2,2,2,2,2,2,2,2}
+	}
 };
 //初始道具掉落编辑0-3：加速、加血、加泡泡、加威力
 int item[][12] = {
@@ -422,6 +485,7 @@ void InitGame(HWND hWnd, WPARAM wParam, LPARAM lParam)
 	buttons.push_back(playagainButton);
 	//初始化背景
 	bmp_Background = InitBackGround(hWnd, bmp_Grass);
+	InitSeasonBlockBitmaps(hWnd);
 
 
 	//初始化开始场景
@@ -664,13 +728,25 @@ void ReleaseProjectiles(HWND hWnd)
 
 void ResetMapAndItems()
 {
+	static int lastMap = -1;
+
+	int mapIndex;
+	do
+	{
+		mapIndex = rand() % MAP_COUNT;
+	} while (mapIndex == lastMap && MAP_COUNT > 1);
+
+	lastMap = mapIndex;
+	currentSeason = mapIndex;
+
 	for (int i = 0; i < (int)(sizeof(map) / sizeof(map[0])); i++)
 	{
 		for (int j = 0; j < (int)(sizeof(map[0]) / sizeof(map[0][0])); j++)
 		{
-			map[i][j] = map1[i][j];
+			map[i][j] = mapTemplates[mapIndex][i][j];
 		}
 	}
+
 	for (int i = 0; i < (int)(sizeof(item) / sizeof(item[0])); i++)
 	{
 		for (int j = 0; j < (int)(sizeof(item[0]) / sizeof(item[0][0])); j++)
@@ -920,6 +996,7 @@ Unit* CreateUnit(int side, int x, int y, int health, int max_bomb)
 	unit->x = x;
 	unit->y = y;
 	unit->alive = true;
+	unit->isProbe = false;
 	unit->health = health;
 	unit->bubblesleft = max_bomb;
 	unit->max_bomb = max_bomb;
@@ -1315,6 +1392,7 @@ bool MoveUnitStep(HWND hWnd, Unit* unit)
         for (int offset = 2; offset <= 32; offset += 2)
         {
             Unit probe = *unit;
+            probe.isProbe = true;
 
             probe.y = unit->y - offset;
             if (!Collision_detection(hWnd, &probe))
@@ -1339,6 +1417,45 @@ bool MoveUnitStep(HWND hWnd, Unit* unit)
             const int slideStep = 2;
             int step = (neededOffset < slideStep) ? neededOffset : slideStep;
             unit->y += slideSign * step;
+        }
+    }
+
+    // Vertical movement can be blocked when the body is slightly offset next
+    // to a side wall. Slide sideways toward the open cell center instead of
+    // freezing in place.
+    if (blocked &&
+        (unit->direction == UNIT_DIRECT_UP || unit->direction == UNIT_DIRECT_DOWN))
+    {
+        int neededOffset = 0;
+        int slideSign = 0;
+
+        for (int offset = 2; offset <= 32; offset += 2)
+        {
+            Unit probe = *unit;
+            probe.isProbe = true;
+
+            probe.x = unit->x - offset;
+            if (!Collision_detection(hWnd, &probe))
+            {
+                neededOffset = offset;
+                slideSign = -1;
+                break;
+            }
+
+            probe.x = unit->x + offset;
+            if (!Collision_detection(hWnd, &probe))
+            {
+                neededOffset = offset;
+                slideSign = 1;
+                break;
+            }
+        }
+
+        if (neededOffset > 0)
+        {
+            const int slideStep = 2;
+            int step = (neededOffset < slideStep) ? neededOffset : slideStep;
+            unit->x += slideSign * step;
         }
     }
 
@@ -1406,6 +1523,7 @@ void UnitBehaviour_Rival(HWND hWnd) {
 	if (currentStage == NULL || units.size() < 2)return;
 	
 	Unit* rival = units[1];
+
 	if (rival == NULL || !rival->alive)return;
 	
 	//距离足够近时尝试攻击主角
@@ -1426,10 +1544,16 @@ bool UnitHitsRect(Unit* unit, double left, double top, double right, double bott
 	if (countBodyOverlap) {
 		yOverlap = yOverlap || (y >= top && y <= bottom);
 	}
-	bool collision_from_left = x + 0.5 * UNIT_SIZE_X >= left && x - 0.5 * UNIT_SIZE_X <= left && yOverlap && unit->direction == UNIT_DIRECT_RIGHT;
-	bool collision_from_right = (x - 0.5 * UNIT_SIZE_X) <= right && (x + 0.5 * UNIT_SIZE_X) >= right && yOverlap && unit->direction == UNIT_DIRECT_LEFT;
-	bool collision_from_top = (y - vertPad) <= top && (y + vertPad) >= top && x >= left && x <= right && unit->direction == UNIT_DIRECT_DOWN;
-	bool collision_from_bottom = (y + vertPad) >= bottom && (y - vertPad) <= bottom && x >= left && x <= right && unit->direction == UNIT_DIRECT_UP;
+	// The sprite is slightly wider than one cell. For vertical movement,
+	// use a narrower body box so the AI cannot sink one third of its body
+	// into a side wall while its center is still outside that wall.
+	const double bodyHalfW = 0.42 * UNIT_SIZE_X;
+	bool xOverlap = (x + bodyHalfW > left && x - bodyHalfW < right);
+
+	bool collision_from_left = x + bodyHalfW >= left && x - bodyHalfW <= left && yOverlap && unit->direction == UNIT_DIRECT_RIGHT;
+	bool collision_from_right = (x - bodyHalfW) <= right && (x + bodyHalfW) >= right && yOverlap && unit->direction == UNIT_DIRECT_LEFT;
+	bool collision_from_top = (y - vertPad) <= top && (y + vertPad) >= top && xOverlap && unit->direction == UNIT_DIRECT_DOWN;
+	bool collision_from_bottom = (y + vertPad) >= bottom && (y - vertPad) <= bottom && xOverlap && unit->direction == UNIT_DIRECT_UP;
 	return collision_from_left || collision_from_right || collision_from_top || collision_from_bottom;
 }
 
@@ -1474,18 +1598,17 @@ bool Collision_detection(HWND hWnd, Unit* unit)
 	const int cols = (int)(sizeof(map[0]) / sizeof(map[0][0]));
 	const double boardWidth = cols * BG_CELL_WIDTH;
 	const double boardHeight = rows * BG_CELL_HEIGHT;
-	const double halfW = 0.5 * UNIT_SIZE_X;
-	const double halfH = 0.5 * UNIT_SIZE_Y;
+	const double halfW = 0.5 * BATTLE_UNIT_SIZE_X;
+	const double halfH = 0.5 * BATTLE_UNIT_SIZE_Y;
+	const double collisionHalfW = 0.5 * BATTLE_UNIT_SIZE_X - 1.0;
+	const double collisionHalfH = 0.5 * BATTLE_UNIT_SIZE_Y - 2.0;
 
 	// 水平移动使用“中心到脚底”的下半身碰撞体：
 	// 允许头顶向上穿模，但不允许下半身横向进入墙体。
-	const double bodyUpPad = 0.0;
-	const double bodyDownPad = 0.5 * UNIT_SIZE_Y;
+
 
 	// 垂直方向：向下以脚底为界，向上允许头顶适度穿模。
-	const double downVertPad = 0.5 * UNIT_SIZE_Y;
-	const double upVertPad = 0.2 * UNIT_SIZE_Y;
-	const double vertPad = (unit->direction == UNIT_DIRECT_DOWN) ? downVertPad : upVertPad;
+
 
 	double nextX = unit->x;
 	double nextY = unit->y;
@@ -1497,10 +1620,15 @@ bool Collision_detection(HWND hWnd, Unit* unit)
 	default: break;
 	}
 
-	if (nextX - halfW < 0 || nextX + halfW > boardWidth ||
-		nextY - halfH < 0 || nextY + halfH > boardHeight) {
+	if (nextX - collisionHalfW < 0 || nextX + collisionHalfW > boardWidth ||
+		nextY - collisionHalfH < 0 || nextY + collisionHalfH > boardHeight) {
 		return true;
 	}
+
+	double bodyLeft = nextX - collisionHalfW;
+	double bodyRight = nextX + collisionHalfW;
+	double bodyTop = nextY - collisionHalfH;
+	double bodyBottom = nextY + collisionHalfH;
 
 	for (int r = 0;r < rows;++r) {
 		for (int c = 0;c < cols;++c) {
@@ -1511,10 +1639,8 @@ bool Collision_detection(HWND hWnd, Unit* unit)
 			double right = left + BG_CELL_WIDTH;
 			double bottom = top + BG_CELL_HEIGHT;
 
-			if (!IsInFrontOfUnit(unit, left, top, right, bottom))
-				continue;
-
-			if (UnitHitsRect(unit, left, top, right, bottom, bodyUpPad, bodyDownPad, vertPad, true)) {
+			if (bodyRight > left && bodyLeft < right &&
+				bodyBottom > top && bodyTop < bottom) {
 				return true;
 			}
 		}
@@ -1528,6 +1654,10 @@ bool Collision_detection(HWND hWnd, Unit* unit)
 		int bubbleCol = bubble->x / BG_CELL_WIDTH;
 		int bubbleRow = bubble->y / BG_CELL_HEIGHT;
 
+		// A unit must be able to walk off its own freshly placed bubble.
+		if (bubble->owner == unit->side)
+			continue;
+
 		if (bubbleCol == unitCol && bubbleRow == unitRow)
 			continue;
 
@@ -1536,17 +1666,16 @@ bool Collision_detection(HWND hWnd, Unit* unit)
 		double right = left + BG_CELL_WIDTH;
 		double bottom = top + BG_CELL_HEIGHT;
 
-		if (!IsInFrontOfUnit(unit, left, top, right, bottom))
-			continue;
-
-		if (UnitHitsRect(unit, left, top, right, bottom, bodyUpPad, bodyDownPad, vertPad, true)) {
+		if (bodyRight > left && bodyLeft < right &&
+			bodyBottom > top && bodyTop < bottom) {
 			return true;
 		}
 	}
 
-	if (unit->side == UNIT_SIDE_ME ||
+	if (!unit->isProbe &&
+		(unit->side == UNIT_SIDE_ME ||
 		unit->side == UNIT_SIDE_RIVAL ||
-		unit->side == UNIT_SIDE_MATE) {
+		unit->side == UNIT_SIDE_MATE)) {
 		for (int r = 0;r < rows;++r) {
 			for (int c = 0;c < cols;++c) {
 				if (item[r][c] == 4)continue;
@@ -1582,20 +1711,8 @@ void PlaceBubble(HWND hWnd, Unit* unit)
 
 	Bubble* newBubble = new Bubble();
 
-	int x = unit->x;
-	int y = unit->y + 0.5 * UNIT_SIZE_Y - 0.5 * BUBBLE_SIZE_Y;
-
-	newBubble->x = BG_CELL_WIDTH * (x / BG_CELL_WIDTH + 0.5);
-	newBubble->y = BG_CELL_HEIGHT * (y / BG_CELL_HEIGHT + 0.5);
-
-	int bubbleCol = newBubble->x / BG_CELL_WIDTH;
-	int bubbleRow = newBubble->y / BG_CELL_HEIGHT;
-
-	if (!InMap(bubbleRow, bubbleCol) || map[bubbleRow][bubbleCol] != 0)
-	{
-		bubbleCol = unit->x / BG_CELL_WIDTH;
-		bubbleRow = unit->y / BG_CELL_HEIGHT;
-	}
+	int bubbleCol = unit->x / BG_CELL_WIDTH;
+	int bubbleRow = unit->y / BG_CELL_HEIGHT;
 
 	if (!InMap(bubbleRow, bubbleCol) || map[bubbleRow][bubbleCol] != 0)
 	{
@@ -1714,6 +1831,9 @@ void explode(HWND hWnd, Bubble* bubble)
 	{
 		Unit* unit = units[i];
 
+		// A unit is hit when its center is inside any flamed cell. This is the
+		// cell-based rule used by the map/explosion itself, so standing on a
+		// bomb always takes damage regardless of pixel offset inside the cell.
 		int unitRow = unit->y / BG_CELL_HEIGHT;
 		int unitCol = unit->x / BG_CELL_WIDTH;
 
@@ -2165,16 +2285,17 @@ void SpawnBattleUnits(int stageID)
 {
 	switch (stageID) {
 	case STAGE_1:
-		units.push_back(CreateUnit(UNIT_SIDE_ME, 97.75, 100, 1, 1));
-		units.push_back(CreateUnit(UNIT_SIDE_RIVAL, 545.75, 685, 1, 1));
+		units.push_back(CreateUnit(UNIT_SIDE_ME, 160, 160, 1, 1));
+		units.push_back(CreateUnit(UNIT_SIDE_RIVAL, 608, 608, 1, 1));
 		break;
 	case STAGE_2:
-		units.push_back(CreateUnit(UNIT_SIDE_ME, 97.75, 100, 1, 1));
-		units.push_back(CreateUnit(UNIT_SIDE_MATE, 545.75, 685, 1, 1));
+		units.push_back(CreateUnit(UNIT_SIDE_ME, 160, 160, 1, 1));
+		units.push_back(CreateUnit(UNIT_SIDE_MATE, 608, 608, 1, 1));
 		break;
 	default:
 		break;
 	}
+
 }
 
 // TODO: 基本移动 —— 四方向移动。单人用方向键；双人玩家1用 WASD，玩家2用方向键
@@ -2291,12 +2412,44 @@ void FinishBubbleCooldown(Unit* unit)
 	}
 }
 
+bool IsRectInCrossBlast(double x, double y, double halfW, double halfH,
+	int bombRow, int bombCol, int range)
+{
+	auto overlapsCell = [&](int r, int c) -> bool
+	{
+		if (!InMap(r, c))
+			return false;
+
+		double centerX = c * BG_CELL_WIDTH + BG_CELL_WIDTH / 2.0;
+		double centerY = r * BG_CELL_HEIGHT + BG_CELL_HEIGHT / 2.0;
+
+		// Match the 60x60 explosion sprite, which is drawn centered in the cell.
+		return abs(x - centerX) <= halfW && abs(y - centerY) <= halfH;
+	};
+
+	if (overlapsCell(bombRow, bombCol))
+		return true;
+
+	const int dr[4] = { -1, 1, 0, 0 };
+	const int dc[4] = { 0, 0, -1, 1 };
+
+	for (int dir = 0; dir < 4; ++dir)
+	{
+		for (int k = 1; k <= range; ++k)
+		{
+			if (overlapsCell(bombRow + dr[dir] * k, bombCol + dc[dir] * k))
+				return true;
+		}
+	}
+
+	return false;
+}
+
 bool IsCellInBubbleDanger(int row, int col)
 {
 	for (int i = 0;i < (int)bubbles.size();++i)
 	{
 		Bubble* bubble = bubbles[i];
-
 		int bubbleRow = bubble->y / BG_CELL_HEIGHT;
 		int bubbleCol = bubble->x / BG_CELL_WIDTH;
 
@@ -2324,7 +2477,7 @@ bool CanMoveDirection(HWND hWnd, Unit* unit, int direction)
 	bool currentDanger = IsUnitInBubbleDanger(unit);
 	
 	Unit prode = *unit;
-	prode.side = 0;
+	prode.isProbe = true;
 	prode.direction = direction;
 
 	if (Collision_detection(hWnd, &prode))
@@ -2451,6 +2604,77 @@ int FindPathFirstDirection(Unit* from, Unit* to)
 	return -1;
 }
 
+void BuildAiDistanceMap(Unit* target, int dist[12][12], bool allowBricks)
+{
+	const int rows = (int)(sizeof(map) / sizeof(map[0]));
+	const int cols = (int)(sizeof(map[0]) / sizeof(map[0][0]));
+
+	for (int r = 0; r < rows; ++r)
+		for (int c = 0; c < cols; ++c)
+			dist[r][c] = 9999;
+
+	if (target == NULL) return;
+
+	int targetRow = target->y / BG_CELL_HEIGHT;
+	int targetCol = target->x / BG_CELL_WIDTH;
+
+	if (!InMap(targetRow, targetCol))
+		return;
+
+	int queueRow[144];
+	int queueCol[144];
+	int head = 0;
+	int tail = 0;
+
+	dist[targetRow][targetCol] = 0;
+	queueRow[tail] = targetRow;
+	queueCol[tail] = targetCol;
+	++tail;
+
+	const int dr[4] = { -1, 1, 0, 0 };
+	const int dc[4] = { 0, 0, -1, 1 };
+
+	while (head < tail)
+	{
+		int row = queueRow[head];
+		int col = queueCol[head];
+		++head;
+
+		for (int i = 0; i < 4; ++i)
+		{
+			int nr = row + dr[i];
+			int nc = col + dc[i];
+
+			if (!InMap(nr, nc) || dist[nr][nc] != 9999)
+				continue;
+
+			if (map[nr][nc] != 0 && !(allowBricks && map[nr][nc] == 1))
+				continue;
+
+			bool hasBubble = false;
+			for (int b = 0; b < (int)bubbles.size(); ++b)
+			{
+				int br = bubbles[b]->y / BG_CELL_HEIGHT;
+				int bc = bubbles[b]->x / BG_CELL_WIDTH;
+
+				if (nr == br && nc == bc)
+				{
+					hasBubble = true;
+					break;
+				}
+			}
+
+			if (hasBubble)
+				continue;
+
+			dist[nr][nc] = dist[row][col] + 1;
+			queueRow[tail] = nr;
+			queueCol[tail] = nc;
+			++tail;
+		}
+	}
+}
+
 int OppositeDirection(int direction)
 {
 	switch (direction)
@@ -2554,6 +2778,22 @@ int FindEscapeFirstDirection(Unit* unit)
     return -1;
 }
 
+bool AiCenteredOnAxis(Unit* unit, int direction, int tolerance)
+{
+	if (unit == NULL || direction == -1) return false;
+
+	int value = direction == UNIT_DIRECT_LEFT || direction == UNIT_DIRECT_RIGHT
+		? unit->x
+		: unit->y;
+
+	int cellSize = direction == UNIT_DIRECT_LEFT || direction == UNIT_DIRECT_RIGHT
+		? BG_CELL_WIDTH
+		: BG_CELL_HEIGHT;
+
+	int offset = value % cellSize;
+	return abs(offset - cellSize / 2) <= tolerance;
+}
+
 void SetAiMoveTarget(Unit* unit, int direction, double& targetX, double& targetY)
 {
 	targetX = unit->x;
@@ -2606,6 +2846,7 @@ void ComputerMove(HWND hWnd)
 	static int lastX = -1;
 	static int lastY = -1;
 	static int stuckFrames = 0;
+	static int escapeCommittedDir = -1;
 	static int lastMoveDir = -1;
 
 	if (rival->x == lastX && rival->y == lastY)
@@ -2622,6 +2863,12 @@ void ComputerMove(HWND hWnd)
 	bool inDanger = IsUnitInBubbleDanger(rival);
 	int chosen = -1;
 	bool keepCommitted = false;
+
+	if (!inDanger)
+	{
+		escapeCommittedDir = -1;
+		aiForcedEscapeDir = -1;
+	}
 
 	if (!inDanger &&
 		committedDir != -1 &&
@@ -2650,21 +2897,57 @@ void ComputerMove(HWND hWnd)
 	{
 		committedDir = -1;
 
-		int escapeDir = FindEscapeFirstDirection(rival);
-
-		if (escapeDir != -1 &&
-			CanMoveDirection(hWnd, rival, escapeDir))
+		if (aiForcedEscapeDir != -1 &&
+			CanMoveDirection(hWnd, rival, aiForcedEscapeDir))
 		{
-			chosen = escapeDir;
+			chosen = aiForcedEscapeDir;
+			escapeCommittedDir = aiForcedEscapeDir;
+			SetAiMoveTarget(rival, chosen, targetX, targetY);
 		}
 		else
 		{
-			for (int i = 0;i < 4;++i)
+			aiForcedEscapeDir = -1;
+
+			// Keep one escape direction until the next cell center. Changing
+			// direction in the middle of a cell makes the AI walk on the grid line.
+			if (escapeCommittedDir != -1 &&
+				CanMoveDirection(hWnd, rival, escapeCommittedDir))
 			{
-				if (CanMoveDirection(hWnd, rival, dirs[i]))
+				bool reachedCenter =
+					abs((int)rival->x - (int)targetX) <= (int)rival->vx &&
+					abs((int)rival->y - (int)targetY) <= (int)rival->vy;
+
+				if (reachedCenter)
+					escapeCommittedDir = -1;
+				else
+					chosen = escapeCommittedDir;
+			}
+
+			if (chosen == -1)
+			{
+				int escapeDir = FindEscapeFirstDirection(rival);
+
+				if (escapeDir != -1 &&
+					CanMoveDirection(hWnd, rival, escapeDir))
 				{
-					chosen = dirs[i];
-					break;
+					chosen = escapeDir;
+					escapeCommittedDir = escapeDir;
+					SetAiMoveTarget(rival, chosen, targetX, targetY);
+				}
+				else
+				{
+					escapeCommittedDir = -1;
+
+					for (int i = 0;i < 4;++i)
+					{
+						if (CanMoveDirection(hWnd, rival, dirs[i]))
+						{
+							chosen = dirs[i];
+							escapeCommittedDir = chosen;
+							SetAiMoveTarget(rival, chosen, targetX, targetY);
+							break;
+						}
+					}
 				}
 			}
 		}
@@ -2684,54 +2967,84 @@ void ComputerMove(HWND hWnd)
 			if (pathDir != -1 &&
 				CanMoveDirection(hWnd, rival, pathDir))
 			{
+				// Follow the actual shortest path. Do not replace it with an
+				// arbitrary non-backtracking direction: that made the AI leave
+				// the path and bounce up/down in dead-end corridors.
 				chosen = pathDir;
+			}
+			else
+			{
+				// No open path: use a distance map that treats breakable bricks
+				// as passable, so the AI walks toward a brick on the shortest
+				// route to the player instead of bouncing in a dead-end lane.
+				int digDist[12][12];
+				BuildAiDistanceMap(me, digDist, true);
 
-				// 避免刚走一步就立刻反向，打断上下/左右往返
-				if (pathDir == OppositeDirection(lastMoveDir))
+				const int dr[4] = { -1, 1, 0, 0 };
+				const int dc[4] = { 0, 0, -1, 1 };
+
+				int unitRow = rival->y / BG_CELL_HEIGHT;
+				int unitCol = rival->x / BG_CELL_WIDTH;
+
+				int bestOpenDist = 1000000;
+				int bestOpenDir = -1;
+				int bestBrickDist = 1000000;
+				int bestBrickDir = -1;
+
+				for (int i = 0; i < 4; ++i)
 				{
-					for (int i = 0; i < 4; ++i)
+					int nr = unitRow + dr[i];
+					int nc = unitCol + dc[i];
+
+					if (!InMap(nr, nc))
+						continue;
+
+					if (digDist[nr][nc] >= 9999)
+						continue;
+
+					if (map[nr][nc] == 0)
 					{
-						if (dirs[i] == OppositeDirection(lastMoveDir))
+						if (!CanMoveDirection(hWnd, rival, dirs[i]))
 							continue;
 
-						if (CanMoveDirection(hWnd, rival, dirs[i]))
+						if (digDist[nr][nc] < bestOpenDist)
 						{
-							chosen = dirs[i];
-							break;
+							bestOpenDist = digDist[nr][nc];
+							bestOpenDir = dirs[i];
+						}
+					}
+					else if (map[nr][nc] == 1)
+					{
+						if (digDist[nr][nc] < bestBrickDist)
+						{
+							bestBrickDist = digDist[nr][nc];
+							bestBrickDir = dirs[i];
 						}
 					}
 				}
-			}
-			else
-			{    
-				int bestDist = 1000000;
 
-				for (int i = 0;i < 4;++i)
+				int activeAiBombs = 0;
+				for (int b = 0; b < (int)bubbles.size(); ++b)
 				{
-					if (!CanMoveDirection(hWnd, rival, dirs[i]))
-						continue;
+					if (bubbles[b]->owner == rival->side)
+						++activeAiBombs;
+				}
 
-					int nx = rival->x;
-					int ny = rival->y;
+				bool canPlaceBomb = (rival->bubblesleft > 0 &&
+					activeAiBombs < rival->max_bomb);
+				int range = (rival->enhance_bomb > 0) ? 2 : 1;
 
-					switch (dirs[i])
-					{
-					case UNIT_DIRECT_LEFT: nx -= (int)rival->vx;break;
-					case UNIT_DIRECT_RIGHT: nx += (int)rival->vx;break;
-					case UNIT_DIRECT_UP: ny -= (int)rival->vy;break;
-					case UNIT_DIRECT_DOWN: ny += (int)rival->vy;break;
-					default: break;
-					}
-
-					int dist =
-						abs(nx / BG_CELL_WIDTH - me->x / BG_CELL_WIDTH) +
-						abs(ny / BG_CELL_HEIGHT - me->y / BG_CELL_HEIGHT);
-
-					if (dist < bestDist)
-					{
-						bestDist = dist;
-						chosen = dirs[i];
-					}
+				if (bestOpenDir != -1)
+				{
+					// Keep moving along the digging route. BasicAttack can
+					// still bomb an adjacent brick; stopping here caused the
+					// AI to freeze when a bomb could not be placed.
+					chosen = bestOpenDir;
+				}
+				else if (bestBrickDir != -1 && canPlaceBomb && HasEscapeAfterBomb(rival, range))
+				{
+					// Fully enclosed by bricks: stop and let TryBreakOut bomb.
+					chosen = -1;
 				}
 			}
 		}
@@ -2762,6 +3075,42 @@ void ComputerMove(HWND hWnd)
 		stuckFrames = 0;
 	}
 
+	// Never stop or turn while the body center is on a cell border. If the
+	// AI is between two cells, first move back to the center of the current
+	// cell, then allow the next path decision.
+	bool aiCentered =
+		AiCenteredOnAxis(rival, UNIT_DIRECT_LEFT, 1) &&
+		AiCenteredOnAxis(rival, UNIT_DIRECT_UP, 1);
+
+	bool changingDirectionOrStopping =
+		(chosen == -1) ||
+		(lastMoveDir != -1 && chosen != lastMoveDir);
+
+	if (changingDirectionOrStopping && !aiCentered)
+	{
+		int centerX = (rival->x / BG_CELL_WIDTH) * BG_CELL_WIDTH + BG_CELL_WIDTH / 2;
+		int centerY = (rival->y / BG_CELL_HEIGHT) * BG_CELL_HEIGHT + BG_CELL_HEIGHT / 2;
+
+		int alignDir = -1;
+
+		if (rival->x != centerX)
+			alignDir = (rival->x < centerX) ? UNIT_DIRECT_RIGHT : UNIT_DIRECT_LEFT;
+		else if (rival->y != centerY)
+			alignDir = (rival->y < centerY) ? UNIT_DIRECT_DOWN : UNIT_DIRECT_UP;
+
+		if (alignDir != -1 && CanMoveDirection(hWnd, rival, alignDir))
+		{
+			chosen = alignDir;
+			targetX = centerX;
+			targetY = centerY;
+
+			if (inDanger)
+				escapeCommittedDir = chosen;
+			else
+				committedDir = chosen;
+		}
+	}
+
 	if (chosen == -1)
 	{
 		rival->state = UNIT_STATE_HOLD;
@@ -2782,6 +3131,28 @@ void ComputerMove(HWND hWnd)
 	if (MoveUnitStep(hWnd, rival))
 	{
 		lastMoveDir = chosen;
+
+		// 64 is not divisible by the AI speed 3, so the AI can overshoot a
+		// cell center by 1~2 px and immediately reverse next frame. Snap to
+		// the fixed target center to remove that visible twitch.
+		if (chosen == UNIT_DIRECT_LEFT || chosen == UNIT_DIRECT_RIGHT)
+		{
+			if (abs((int)rival->x - (int)targetX) <= (int)rival->vx)
+				rival->x = targetX;
+		}
+		else if (chosen == UNIT_DIRECT_UP || chosen == UNIT_DIRECT_DOWN)
+		{
+			if (abs((int)rival->y - (int)targetY) <= (int)rival->vy)
+				rival->y = targetY;
+		}
+	}
+	else
+	{
+		// Walking into a wall while still playing the walk animation also
+		// looks like twitching; hold instead.
+		rival->state = UNIT_STATE_HOLD;
+		rival->frame_sequence = FRAMES_HOLD;
+		rival->frame_count = FRAMES_HOLD_COUNT;
 	}
 }
 
@@ -2797,19 +3168,83 @@ bool IsCellInBombBlast(int row, int col, int bombRow, int bombCol, int range)
     return false;
 }
 
-bool HasEscapeAfterBomb(Unit* unit, int range)
+int FindStraightEscapeDirection(Unit* unit, int range)
 {
-    if (unit == NULL) return false;
-
-    const int rows = (int)(sizeof(map) / sizeof(map[0]));
-    const int cols = (int)(sizeof(map[0]) / sizeof(map[0][0]));
+    if (unit == NULL) return -1;
 
     int startRow = unit->y / BG_CELL_HEIGHT;
     int startCol = unit->x / BG_CELL_WIDTH;
 
     if (!InMap(startRow, startCol)) return false;
 
+    const int dr[4] = { -1, 1, 0, 0 };
+    const int dc[4] = { 0, 0, -1, 1 };
+    const int maxSteps = (range > 1) ? 4 : 3;
+
+    // Require a straight-line escape corridor. A BFS escape can pick a cell
+    // that is technically reachable but requires turns the AI cannot finish
+    // before the bomb explodes.
+    for (int dir = 0; dir < 4; ++dir)
+    {
+        for (int step = 1; step <= maxSteps; ++step)
+        {
+            int nr = startRow + dr[dir] * step;
+            int nc = startCol + dc[dir] * step;
+
+            if (!InMap(nr, nc))
+                break;
+
+            if (map[nr][nc] != 0)
+                break;
+
+            bool hasBubble = false;
+            for (int b = 0; b < (int)bubbles.size(); ++b)
+            {
+                int br = bubbles[b]->y / BG_CELL_HEIGHT;
+                int bc = bubbles[b]->x / BG_CELL_WIDTH;
+
+                if (nr == br && nc == bc)
+                {
+                    hasBubble = true;
+                    break;
+                }
+            }
+
+            if (hasBubble)
+                break;
+
+            double cellX = nc * BG_CELL_WIDTH + BG_CELL_WIDTH / 2.0;
+            double cellY = nr * BG_CELL_HEIGHT + BG_CELL_HEIGHT / 2.0;
+
+            if (!IsRectInCrossBlast(cellX, cellY, BLAST_HIT_HALF_W, BLAST_HIT_HALF_H,
+                startRow, startCol, range))
+            {
+                const int dirValue[4] = {
+                    UNIT_DIRECT_UP,
+                    UNIT_DIRECT_DOWN,
+                    UNIT_DIRECT_LEFT,
+                    UNIT_DIRECT_RIGHT
+                };
+                return dirValue[dir];
+            }
+        }
+    }
+
+    return -1;
+}
+
+bool HasEscapeAfterBomb(Unit* unit, int range)
+{
+    if (unit == NULL) return false;
+
+    int startRow = unit->y / BG_CELL_HEIGHT;
+    int startCol = unit->x / BG_CELL_WIDTH;
+
+    if (!InMap(startRow, startCol)) return false;
+
+    const int maxDepth = (range > 1) ? 4 : 3;
     bool visited[12][12] = { false };
+    int depth[12][12] = { 0 };
     int queueRow[144];
     int queueCol[144];
     int head = 0;
@@ -2856,9 +3291,13 @@ bool HasEscapeAfterBomb(Unit* unit, int range)
             if (hasBubble)
                 continue;
 
-            visited[nr][nc] = true;
+            int nextDepth = depth[row][col] + 1;
+            if (nextDepth > maxDepth)
+                continue;
 
-            // 走到爆炸范围外，说明放完泡泡后能逃出去
+            visited[nr][nc] = true;
+            depth[nr][nc] = nextDepth;
+
             if (!IsCellInBombBlast(nr, nc, startRow, startCol, range))
                 return true;
 
@@ -2869,6 +3308,108 @@ bool HasEscapeAfterBomb(Unit* unit, int range)
     }
 
     return false;
+}
+
+int FindBreakableDirection(Unit* unit, Unit* target)
+{
+	if (unit == NULL || target == NULL) return -1;
+
+	const int dr[4] = { -1, 1, 0, 0 };
+	const int dc[4] = { 0, 0, -1, 1 };
+	const int dir[4] = {
+		UNIT_DIRECT_UP,
+		UNIT_DIRECT_DOWN,
+		UNIT_DIRECT_LEFT,
+		UNIT_DIRECT_RIGHT
+	};
+
+	int unitRow = unit->y / BG_CELL_HEIGHT;
+	int unitCol = unit->x / BG_CELL_WIDTH;
+
+	int digDist[12][12];
+	BuildAiDistanceMap(target, digDist, true);
+
+	int bestDir = -1;
+	int bestDist = 1000000;
+
+	for (int i = 0; i < 4; ++i)
+	{
+		int nr = unitRow + dr[i];
+		int nc = unitCol + dc[i];
+
+		if (!InMap(nr, nc) || map[nr][nc] != 1)
+			continue;
+
+		if (digDist[nr][nc] >= 9999)
+			continue;
+
+		if (digDist[nr][nc] < bestDist)
+		{
+			bestDist = digDist[nr][nc];
+			bestDir = dir[i];
+		}
+	}
+
+	return bestDir;
+}
+
+bool AiTryPlaceBomb(HWND hWnd, Unit* unit)
+{
+	if (unit == NULL || unit->bubblesleft <= 0 || unit->max_bomb <= 0)
+		return false;
+
+	static DWORD lastAiBombTime = 0;
+	DWORD now = GetTickCount();
+
+	if (now - lastAiBombTime < 900)
+		return false;
+
+	int activeBombs = 0;
+	for (int i = 0; i < (int)bubbles.size(); ++i)
+	{
+		if (bubbles[i]->owner == unit->side)
+			++activeBombs;
+	}
+
+	if (activeBombs >= unit->max_bomb)
+		return false;
+
+	int escapeRange = (unit->enhance_bomb > 0) ? 2 : 1;
+	int escapeDir = FindStraightEscapeDirection(unit, escapeRange);
+
+	int before = unit->bubblesleft;
+	PlaceBubble(hWnd, unit);
+
+	if (unit->bubblesleft < before)
+	{
+		lastAiBombTime = now;
+		aiForcedEscapeDir = escapeDir;
+		return true;
+	}
+
+	return false;
+}
+
+bool TryBreakOut(HWND hWnd, Unit* unit, Unit* target)
+{
+	if (unit == NULL || target == NULL) return false;
+	if (unit->bubblesleft <= 0) return false;
+	if (IsUnitInBubbleDanger(unit)) return false;
+
+	// Still connected to the player through empty cells: no need to dig.
+	if (FindPathFirstDirection(unit, target) != -1)
+		return false;
+
+	// Only breakable bricks can be opened.
+	if (FindBreakableDirection(unit, target) == -1)
+		return false;
+
+	// Do not suicide: there must be a safe cell outside the blast.
+	int range = (unit->enhance_bomb > 0) ? 2 : 1;
+	if (!HasEscapeAfterBomb(unit, range))
+		return false;
+
+	return AiTryPlaceBomb(hWnd, unit);
 }
 
 void BasicAttack(HWND hWnd)
@@ -2884,6 +3425,10 @@ void BasicAttack(HWND hWnd)
 	if (IsUnitInBubbleDanger(rival))
 		return;
 
+	// If bricks separate the AI from the player, bomb a nearby brick to open a path.
+	if (TryBreakOut(hWnd, rival, me))
+		return;
+
 	int dx = me->x - rival->x;
 	int dy = me->y - rival->y;
 	int dist = (int)sqrt((double)dx * dx + (double)dy * dy);
@@ -2895,7 +3440,7 @@ void BasicAttack(HWND hWnd)
 
 		if (HasEscapeAfterBomb(rival, range))
 		{
-			PlaceBubble(hWnd, rival);
+			AiTryPlaceBomb(hWnd, rival);
 		}
 	}
 }
@@ -2995,6 +3540,7 @@ void ApplyBlastHit(Unit* unit, bool inFlame)
 		unit->health = 0;
 		unit->alive = false;
 	}
+
 }
 
 void DrawSelectionLabel(HDC hdc, int centerX, int y, const wchar_t* text, COLORREF color)
@@ -3021,6 +3567,20 @@ void DrawSelectionLabel(HDC hdc, int centerX, int y, const wchar_t* text, COLORR
 
     SelectObject(hdc, oldFont);
     DeleteObject(font);
+}
+
+int GetBlockTileIndex(int row, int col)
+{
+	int value = map[row][col];
+
+	if (value == 0)
+	{
+		// Pick one of four floor variants so the texture does not repeat obviously.
+		return (row * 13 + col * 7 + row * col) % FLOOR_VARIANT_COUNT;
+	}
+	if (value == 1) return 4;
+	if (value == 2) return 5;
+	return 6;
 }
 
 void Paint(HWND hWnd)
@@ -3289,13 +3849,29 @@ void Paint(HWND hWnd)
 		//绘制地图
 		for (int i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
 			for (int j = 0; j < sizeof(map[0]) / sizeof(map[0][0]); j++) {
-				SelectObject(hdc_loadBmp, bmp_block);
+				if (map[i][j] == 0)
+				{
+					// Floor tiles are opaque: use StretchBlt so white details stay white
+					// instead of being treated as the TransparentBlt color key.
+					SelectObject(hdc_loadBmp, bmp_blockSeason[currentSeason]);
+					StretchBlt(
+						hdc_memBuffer,
+						j * BG_CELL_WIDTH, i * BG_CELL_HEIGHT,
+						BG_CELL_WIDTH, BG_CELL_HEIGHT,
+						hdc_loadBmp,
+						GetBlockTileIndex(i, j) * BLOCK_BITMAP_SIZE_X, 0,
+						BLOCK_BITMAP_SIZE_X, BLOCK_BITMAP_SIZE_Y,
+						SRCCOPY);
+					continue;
+				}
+
+				SelectObject(hdc_loadBmp, bmp_blockSeason[currentSeason]);
 				TransparentBlt(
 					hdc_memBuffer,
 					j * BG_CELL_WIDTH, i * BG_CELL_HEIGHT,					// 界面上起始绘制点
 					BG_CELL_WIDTH, BG_CELL_HEIGHT,											// 界面上绘制宽度高度
 					hdc_loadBmp,
-					map[i][j] * BLOCK_BITMAP_SIZE_X, 0,										// 位图上起始绘制点
+					GetBlockTileIndex(i, j) * BLOCK_BITMAP_SIZE_X, 0,										// 位图上起始绘制点
 					BLOCK_BITMAP_SIZE_X, BLOCK_BITMAP_SIZE_Y,								// 位图上绘制宽度高度
 					RGB(255, 255, 255));
 			}
@@ -3355,8 +3931,8 @@ void Paint(HWND hWnd)
 				SelectObject(hdc_loadBmp, unit->img);
 				TransparentBlt(
 					hdc_memBuffer,
-					unit->x - 0.5 * UNIT_SIZE_X, unit->y - 0.5 * UNIT_SIZE_Y,			// 界面上起始绘制点
-					UNIT_SIZE_X, UNIT_SIZE_Y,											// 界面上绘制宽度高度
+					unit->x - 0.5 * BATTLE_UNIT_SIZE_X, unit->y - 0.5 * BATTLE_UNIT_SIZE_Y,			// 界面上起始绘制点
+					BATTLE_UNIT_SIZE_X, BATTLE_UNIT_SIZE_Y,											// 界面上绘制宽度高度
 					hdc_loadBmp,
 					UNIT_BITMAP_SIZE_X * unit->frame_column + INTERVAL_X * unit->frame_column, UNIT_BITMAP_SIZE_Y * unit->frame_row + INTERVAL_Y * unit->frame_row,	// 位图上起始绘制点
 					UNIT_BITMAP_SIZE_X, UNIT_BITMAP_SIZE_Y,											// 位图上绘制宽度高度
@@ -3443,4 +4019,310 @@ HBITMAP InitBackGround(HWND hWnd, HBITMAP bmp_src) {
 	ReleaseDC(hWnd, hdc_window);
 
 	return bmp_output;
+}
+
+int ClampColorValue(int value)
+{
+	if (value < 0) return 0;
+	if (value > 255) return 255;
+	return value;
+}
+
+COLORREF SeasonFloorColor(COLORREF color, int season)
+{
+	int r = GetRValue(color);
+	int g = GetGValue(color);
+	int b = GetBValue(color);
+	int nr = r, ng = g, nb = b;
+
+	if (season == 0)
+	{
+		// spring grass: lighter yellow-green, so the dark green palm leaves stand out
+		nr = 40 + (int)(r * 0.40);
+		ng = 70 + (int)(g * 0.95);
+		nb = 30 + (int)(b * 0.45);
+	}
+	else if (season == 2)
+	{
+		// autumn leaves
+		nr = (int)(r * 1.10);
+		ng = (int)(g * 0.65);
+		nb = (int)(b * 0.30);
+	}
+	else if (season == 3)
+	{
+		// winter snow: slightly blue-gray floor, so the frosted leaves stand out
+		nr = 215 + (int)((r - 214) * 1.20);
+		ng = 230 + (int)((g - 166) * 0.90);
+		nb = 245 + (int)((b - 82) * 0.20);
+	}
+
+	return RGB(ClampColorValue(nr), ClampColorValue(ng), ClampColorValue(nb));
+}
+
+COLORREF SeasonBlockPixel(COLORREF color, int tile, int season)
+{
+	if (season == 1) return color;
+
+	int r = GetRValue(color);
+	int g = GetGValue(color);
+	int b = GetBValue(color);
+
+	// Slots 0~3 are four floor variants.
+	if (tile < FLOOR_VARIANT_COUNT)
+	{
+		return SeasonFloorColor(color, season);
+	}
+
+	// Slot 4: wooden crate keeps its original colors.
+	if (tile == 4)
+	{
+		return color;
+	}
+
+	// Slot 5: palm tree.
+	if (tile == 5)
+	{
+		bool isSand = (r > 200 && g > 140 && b < 150 && r > g && g > b);
+		if (isSand)
+		{
+			return SeasonFloorColor(color, season);
+		}
+
+		bool isLeaf = (g > r + 30 && g > b + 30);
+		if (isLeaf)
+		{
+			if (season == 0)
+			{
+				// dark green leaves against the light spring grass
+				return RGB(ClampColorValue((int)(r * 0.70)),
+					ClampColorValue((int)(g * 0.62)),
+					ClampColorValue((int)(b * 0.70)));
+			}
+			if (season == 2)
+			{
+				// dark red-brown leaves against the orange autumn ground
+				return RGB(ClampColorValue((int)(g * 0.70)),
+					ClampColorValue((int)(g * 0.28)),
+					0);
+			}
+			if (season == 3)
+			{
+				// blue-gray frosted leaves against the snow floor
+				return RGB(ClampColorValue(110 + g / 3),
+					ClampColorValue(145 + g / 3),
+					ClampColorValue(170 + g / 4));
+			}
+		}
+
+		return color;
+	}
+
+	// Slot 6: water / ice.
+	if (tile == 6)
+	{
+		if (season == 0)
+		{
+			return RGB(ClampColorValue((int)(r * 0.85)), g, b);
+		}
+		if (season == 2)
+		{
+			return RGB(ClampColorValue((int)(r * 0.60)),
+				ClampColorValue((int)(g * 0.95)),
+				ClampColorValue((int)(b * 0.85)));
+		}
+		if (season == 3)
+		{
+			// Solid ice blocks must stand out from the pale snow floor.
+			return RGB(ClampColorValue(60 + b / 4),
+				ClampColorValue(110 + b / 3),
+				ClampColorValue(160 + b / 3));
+		}
+	}
+
+	return color;
+}
+
+void DrawFloorDetails(HDC hdc, int slot, int season)
+{
+	int baseX = slot * BLOCK_BITMAP_SIZE_X;
+	int x, y;
+
+	if (season == 0)
+	{
+		// spring: grass blades
+		HPEN pen = CreatePen(PS_SOLID, 1, RGB(35, 105, 25));
+		HPEN oldPen = (HPEN)SelectObject(hdc, pen);
+		for (int i = 0; i < 6; i++)
+		{
+			x = baseX + 3 + rand() % 30;
+			y = 5 + rand() % 28;
+			MoveToEx(hdc, x, y, NULL);
+			LineTo(hdc, x - 1, y - 3);
+			MoveToEx(hdc, x, y, NULL);
+			LineTo(hdc, x + 2, y - 2);
+		}
+		SelectObject(hdc, oldPen);
+		DeleteObject(pen);
+
+		// spring: small flowers
+		for (int i = 0; i < 3; i++)
+		{
+			x = baseX + 3 + rand() % 32;
+			y = 3 + rand() % 32;
+			COLORREF colors[3] = { RGB(255, 245, 170), RGB(255, 180, 210), RGB(255, 255, 255) };
+			COLORREF color = colors[rand() % 3];
+			HBRUSH brush = CreateSolidBrush(color);
+			HPEN pen = CreatePen(PS_SOLID, 1, color);
+			HBRUSH oldBrush = (HBRUSH)SelectObject(hdc, brush);
+			HPEN oldPen = (HPEN)SelectObject(hdc, pen);
+			Ellipse(hdc, x, y, x + 3, y + 3);
+			SelectObject(hdc, oldBrush);
+			SelectObject(hdc, oldPen);
+			DeleteObject(brush);
+			DeleteObject(pen);
+		}
+	}
+	else if (season == 1)
+	{
+		// summer: pebbles and small shells
+		for (int i = 0; i < 7; i++)
+		{
+			x = baseX + 3 + rand() % 31;
+			y = 3 + rand() % 32;
+			COLORREF colors[3] = { RGB(255, 245, 210), RGB(175, 125, 65), RGB(240, 205, 145) };
+			COLORREF color = colors[rand() % 3];
+			HBRUSH brush = CreateSolidBrush(color);
+			HPEN pen = CreatePen(PS_SOLID, 1, color);
+			HBRUSH oldBrush = (HBRUSH)SelectObject(hdc, brush);
+			HPEN oldPen = (HPEN)SelectObject(hdc, pen);
+			int w = 2 + rand() % 3;
+			int h = 1 + rand() % 2;
+			Ellipse(hdc, x, y, x + w, y + h);
+			SelectObject(hdc, oldBrush);
+			SelectObject(hdc, oldPen);
+			DeleteObject(brush);
+			DeleteObject(pen);
+		}
+	}
+	else if (season == 2)
+	{
+		// autumn: fallen leaves
+		for (int i = 0; i < 7; i++)
+		{
+			x = baseX + 3 + rand() % 31;
+			y = 3 + rand() % 31;
+			COLORREF colors[4] = { RGB(255, 210, 70), RGB(190, 70, 20), RGB(240, 140, 30), RGB(140, 60, 20) };
+			COLORREF color = colors[rand() % 4];
+			HBRUSH brush = CreateSolidBrush(color);
+			HPEN pen = CreatePen(PS_SOLID, 1, color);
+			HBRUSH oldBrush = (HBRUSH)SelectObject(hdc, brush);
+			HPEN oldPen = (HPEN)SelectObject(hdc, pen);
+			int w = 3 + rand() % 2;
+			int h = 2 + rand() % 2;
+			Ellipse(hdc, x, y, x + w, y + h);
+			SelectObject(hdc, oldBrush);
+			SelectObject(hdc, oldPen);
+			DeleteObject(brush);
+			DeleteObject(pen);
+		}
+	}
+	else
+	{
+		// winter: snow mounds and ice cracks
+		for (int i = 0; i < 5; i++)
+		{
+			x = baseX + 3 + rand() % 31;
+			y = 3 + rand() % 31;
+			HBRUSH brush = CreateSolidBrush(RGB(255, 255, 255));
+			HPEN pen = CreatePen(PS_SOLID, 1, RGB(255, 255, 255));
+			HBRUSH oldBrush = (HBRUSH)SelectObject(hdc, brush);
+			HPEN oldPen = (HPEN)SelectObject(hdc, pen);
+			Ellipse(hdc, x, y, x + 4, y + 2);
+			SelectObject(hdc, oldBrush);
+			SelectObject(hdc, oldPen);
+			DeleteObject(brush);
+			DeleteObject(pen);
+		}
+
+		HPEN pen = CreatePen(PS_SOLID, 1, RGB(165, 205, 235));
+		HPEN oldPen = (HPEN)SelectObject(hdc, pen);
+		for (int i = 0; i < 3; i++)
+		{
+			x = baseX + 4 + rand() % 28;
+			y = 5 + rand() % 28;
+			MoveToEx(hdc, x, y, NULL);
+			LineTo(hdc, x + 3, y + 1);
+			LineTo(hdc, x + 5, y);
+		}
+		SelectObject(hdc, oldPen);
+		DeleteObject(pen);
+	}
+}
+
+HBITMAP CreateSeasonBlockBitmap(HWND hWnd, HBITMAP src, int season)
+{
+	HDC hdcWindow = GetDC(hWnd);
+	HDC hdcSrc = CreateCompatibleDC(hdcWindow);
+	HDC hdcDst = CreateCompatibleDC(hdcWindow);
+
+	const int width = BLOCK_BITMAP_SIZE_X * SEASON_TILE_COUNT;
+	const int height = BLOCK_BITMAP_SIZE_Y;
+
+	HBITMAP dst = CreateCompatibleBitmap(hdcWindow, width, height);
+	HBITMAP oldSrc = (HBITMAP)SelectObject(hdcSrc, src);
+	HBITMAP oldDst = (HBITMAP)SelectObject(hdcDst, dst);
+
+	// Four floor variants come from source tile 0.
+	for (int i = 0; i < FLOOR_VARIANT_COUNT; i++)
+	{
+		BitBlt(hdcDst, i * BLOCK_BITMAP_SIZE_X, 0, BLOCK_BITMAP_SIZE_X, BLOCK_BITMAP_SIZE_Y,
+			hdcSrc, 0, 0, SRCCOPY);
+	}
+
+	// Crate, palm and water come from source tiles 1, 2, 3.
+	BitBlt(hdcDst, 4 * BLOCK_BITMAP_SIZE_X, 0, BLOCK_BITMAP_SIZE_X, BLOCK_BITMAP_SIZE_Y,
+		hdcSrc, 1 * BLOCK_BITMAP_SIZE_X, 0, SRCCOPY);
+	BitBlt(hdcDst, 5 * BLOCK_BITMAP_SIZE_X, 0, BLOCK_BITMAP_SIZE_X, BLOCK_BITMAP_SIZE_Y,
+		hdcSrc, 2 * BLOCK_BITMAP_SIZE_X, 0, SRCCOPY);
+	BitBlt(hdcDst, 6 * BLOCK_BITMAP_SIZE_X, 0, BLOCK_BITMAP_SIZE_X, BLOCK_BITMAP_SIZE_Y,
+		hdcSrc, 3 * BLOCK_BITMAP_SIZE_X, 0, SRCCOPY);
+
+	GdiFlush();
+
+	for (int y = 0; y < height; y++)
+	{
+		for (int x = 0; x < width; x++)
+		{
+			int tile = x / BLOCK_BITMAP_SIZE_X;
+			COLORREF oldColor = GetPixel(hdcDst, x, y);
+			COLORREF newColor = SeasonBlockPixel(oldColor, tile, season);
+			if (newColor != oldColor)
+			{
+				SetPixel(hdcDst, x, y, newColor);
+			}
+		}
+	}
+
+	// Add season-specific detail to every floor variant.
+	for (int i = 0; i < FLOOR_VARIANT_COUNT; i++)
+	{
+		DrawFloorDetails(hdcDst, i, season);
+	}
+
+	SelectObject(hdcSrc, oldSrc);
+	SelectObject(hdcDst, oldDst);
+	DeleteDC(hdcSrc);
+	DeleteDC(hdcDst);
+	ReleaseDC(hWnd, hdcWindow);
+
+	return dst;
+}
+
+void InitSeasonBlockBitmaps(HWND hWnd)
+{
+	for (int season = 0; season < SEASON_COUNT; season++)
+	{
+		bmp_blockSeason[season] = CreateSeasonBlockBitmap(hWnd, bmp_block, season);
+	}
 }

@@ -46,7 +46,9 @@
 
 
 #define UNIT_SIZE_X				67.5	//单位的宽度
-#define UNIT_SIZE_Y				90		//单位的高度
+#define UNIT_SIZE_Y				90
+#define BATTLE_UNIT_SIZE_X		48.0
+#define BATTLE_UNIT_SIZE_Y		64.0		//单位的高度
 #define UNIT_BITMAP_SIZE_X		45		//单位在位图上的宽度
 #define UNIT_BITMAP_SIZE_Y		60
 #define INTERVAL_X              55      //单位在位图上的水平间隔
@@ -195,7 +197,8 @@ struct Unit
 	int y;			//坐标y
 	double vx;		//速度x
 	double vy;		//速度y
-	bool alive;     //是否存活
+	bool alive;
+	bool isProbe;     //是否存活
 	int health;		//生命值
 	int bubblesleft;//剩余炸弹数量
 	int max_bomb;   //弹夹容量
