@@ -9,7 +9,8 @@ void InitSeasonBlockBitmaps(HWND hWnd);
 void CreateDeathSilhouettes(HWND hWnd);                 // 生成春、夏、秋、冬四套地图图块
 void ShowTitleButtons();                                  // 标题界面-显示游戏标题和开始按钮
 void ShowHelpButtons();                                   // 帮助界面-显示易于理解的游戏玩法/教程，有返回标题界面按钮
-void OpenPauseMenu(HWND hWnd);                            // 暂停界面-暂停对局，停止音乐，显示继续、重开、回标题
+void OpenPauseMenu(HWND hWnd);
+void ClosePauseMenu(HWND hWnd);                            // 暂停界面-暂停对局，停止音乐，显示继续、重开、回标题
 void ShowResultButtons();                                 // 结算界面-显示玩家胜利或者失败的弹窗或界面
 bool Collision_detection(HWND hWnd, Unit* unit);          // 游戏主界面-利用砖块设计基础地图、实现边界道具碰撞检测
 
@@ -98,6 +99,7 @@ HBITMAP bmp_blockSeason[SEASON_COUNT]; // spring/summer/autumn/winter block shee
 int currentSeason = 0;      // 0 spring, 1 summer, 2 autumn, 3 winter
 int aiForcedEscapeDir = -1; // straight escape direction chosen before AI bomb placement
 bool settlePending = false; // waiting for the death animation before showing result
+bool pauseMenuOpen = false; // pause overlay is visible
 HBITMAP bmp_explosion;      //爆炸图像
 HBITMAP bmp_solo_side_col;  //单人模式侧栏
 HBITMAP bmp_duo_side_col;   //双人模式侧栏
@@ -485,16 +487,16 @@ void InitGame(HWND hWnd, WPARAM wParam, LPARAM lParam)
 		(WINDOW_WIDTH - BUTTON_DUO_WIDTH)/2, (WINDOW_WIDTH - BUTTON_DUO_HEIGHT + 50)/2);
 	buttons.push_back(duoButton);
 	//继续游戏按钮
-	Button* continueButton = CreateButton(BUTTON_CONTINUE, bmp_ContinueButton, BUTTON_CONTINUE_WIDTH, BUTTON_CONTINUE_HEIGHT, 
-		(WINDOW_WIDTH - BUTTON_CONTINUE_WIDTH)/2, 150);
+	Button* continueButton = CreateButton(BUTTON_CONTINUE, bmp_ContinueButton, BUTTON_CONTINUE_WIDTH, BUTTON_CONTINUE_HEIGHT,
+		(WINDOW_WIDTH - BUTTON_CONTINUE_WIDTH)/2, 240);
 	buttons.push_back(continueButton);
 	//重新开始按钮
 	Button* restartButton = CreateButton(BUTTON_RESTART, bmp_RestartButton, BUTTON_RESTART_WIDTH, BUTTON_RESTART_HEIGHT, 
-		(WINDOW_WIDTH - BUTTON_CONTINUE_WIDTH)/2, 350);
+		(WINDOW_WIDTH - BUTTON_CONTINUE_WIDTH)/2, 370);
 	buttons.push_back(restartButton);
 	//返回首页按钮
 	Button* homepageButton = CreateButton(BUTTON_HOMEPAGE, bmp_HomepageButton, BUTTON_HOMEPAGE_WIDTH, BUTTON_HOMEPAGE_HEIGHT, 
-		(WINDOW_WIDTH - BUTTON_HOMEPAGE_WIDTH)/2, 550);
+		(WINDOW_WIDTH - BUTTON_HOMEPAGE_WIDTH)/2, 500);
 	buttons.push_back(homepageButton);
 	//再玩一次按钮
 	Button* playagainButton = CreateButton(BUTTON_PLAYAGAIN, bmp_PlayAgainButton, BUTTON_PLAYAGAIN_WIDTH, BUTTON_PLAYAGAIN_HEIGHT, 
@@ -563,7 +565,10 @@ void KeyDown(HWND hWnd, WPARAM wParam, LPARAM lParam)
 	case VK_ESCAPE:
 		if (currentStage->stageID >= STAGE_1 && currentStage->stageID <= STAGE_2)
 		{
-			OpenPauseMenu(hWnd);
+			if (pauseMenuOpen)
+				ClosePauseMenu(hWnd);
+			else
+				OpenPauseMenu(hWnd);
 		}
 		break;
 	default:
@@ -645,20 +650,7 @@ void LButtonDown(HWND hWnd, WPARAM wParam, LPARAM lParam)
 				}
 				case BUTTON_CONTINUE:
 				{
-					// TODO: 处理按钮操作。
-					ResumeBattleBgm();
-
-					if (currentStage != NULL)
-					{
-						currentStage->timerOn = true;
-					}
-
-					for (int j = 0;j < (int)buttons.size();++j)
-					{
-						buttons[j]->visible = false;
-					}
-
-					InvalidateRect(hWnd, NULL, FALSE);
+					ClosePauseMenu(hWnd);
 					break;
 				}
 				case BUTTON_RESTART:
@@ -1070,6 +1062,7 @@ void InitStage(HWND hWnd, int stageID)
 	if (currentStage != NULL) delete currentStage;
 	currentStage = new Stage();
 	currentStage->stageID = stageID;
+	pauseMenuOpen = false;
 	//创建开始界面
 	if (stageID == STAGE_STARTMENU) {
 		ClearMatch(hWnd);
@@ -2323,6 +2316,7 @@ void OpenPauseMenu(HWND hWnd)
 		return;
 
 	currentStage->timerOn = false;
+	pauseMenuOpen = true;
 
 	StopBattleBgm();
 
@@ -2346,6 +2340,22 @@ void OpenPauseMenu(HWND hWnd)
 }
 
 // TODO: 结束画面 —— 结算界面显示“再玩一次”，点击后回到标题
+void ClosePauseMenu(HWND hWnd)
+{
+	if (currentStage == NULL) return;
+
+	ResumeBattleBgm();
+	currentStage->timerOn = true;
+	pauseMenuOpen = false;
+
+	for (int i = 0; i < (int)buttons.size(); ++i)
+	{
+		buttons[i]->visible = false;
+	}
+
+	InvalidateRect(hWnd, NULL, FALSE);
+}
+
 void ShowResultButtons()
 {
 	// TODO: 设置结算页按钮的显示状态。
@@ -3655,6 +3665,82 @@ void DrawSelectionLabel(HDC hdc, int centerX, int y, const wchar_t* text, COLORR
     DeleteObject(font);
 }
 
+void FillAlphaRect(HDC hdc, int x, int y, int w, int h, COLORREF color, BYTE alpha)
+{
+	HDC src = CreateCompatibleDC(hdc);
+	HBITMAP bmp = CreateCompatibleBitmap(hdc, 64, 64);
+	HBITMAP oldBmp = (HBITMAP)SelectObject(src, bmp);
+
+	RECT rc = { 0, 0, 64, 64 };
+	HBRUSH brush = CreateSolidBrush(color);
+	FillRect(src, &rc, brush);
+	DeleteObject(brush);
+
+	BLENDFUNCTION blend;
+	blend.BlendOp = AC_SRC_OVER;
+	blend.BlendFlags = 0;
+	blend.SourceConstantAlpha = alpha;
+	blend.AlphaFormat = 0;
+	AlphaBlend(hdc, x, y, w, h, src, 0, 0, 64, 64, blend);
+
+	SelectObject(src, oldBmp);
+	DeleteObject(bmp);
+	DeleteDC(src);
+}
+
+void DrawCenteredText(HDC hdc, const wchar_t* text, int centerX, int y, int size, COLORREF color)
+{
+	HFONT font = CreateFontW(
+		size, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+		DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+		ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei");
+
+	HFONT oldFont = (HFONT)SelectObject(hdc, font);
+	SetBkMode(hdc, TRANSPARENT);
+
+	int len = lstrlenW(text);
+	SIZE sz;
+	GetTextExtentPoint32W(hdc, text, len, &sz);
+	int x = centerX - sz.cx / 2;
+
+	SetTextColor(hdc, RGB(0, 0, 0));
+	TextOutW(hdc, x + 3, y + 3, text, len);
+
+	SetTextColor(hdc, color);
+	TextOutW(hdc, x, y, text, len);
+
+	SelectObject(hdc, oldFont);
+	DeleteObject(font);
+}
+
+void DrawPauseMenu(HDC hdc, HDC)
+{
+	if (!pauseMenuOpen) return;
+
+	FillAlphaRect(hdc, 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, RGB(0, 0, 0), 130);
+
+	const int panelX = 252;
+	const int panelY = 70;
+	const int panelW = 520;
+	const int panelH = 590;
+
+	FillAlphaRect(hdc, panelX, panelY, panelW, panelH, RGB(35, 20, 10), 230);
+
+	HPEN pen = CreatePen(PS_SOLID, 3, RGB(255, 210, 110));
+	HPEN oldPen = (HPEN)SelectObject(hdc, pen);
+	HBRUSH oldBrush = (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
+	RoundRect(hdc, panelX, panelY, panelX + panelW, panelY + panelH, 28, 28);
+	SelectObject(hdc, oldPen);
+	SelectObject(hdc, oldBrush);
+	DeleteObject(pen);
+
+	DrawCenteredText(hdc, L"游戏暂停", WINDOW_WIDTH / 2, 105, 46, RGB(255, 226, 140));
+	DrawCenteredText(hdc, L"PAUSED", WINDOW_WIDTH / 2, 162, 20, RGB(205, 170, 110));
+
+	DrawCenteredText(hdc, L"按 Esc 或点击“继续游戏”返回对局",
+		WINDOW_WIDTH / 2, 600, 22, RGB(238, 222, 190));
+}
+
 int GetBlockTileIndex(int row, int col)
 {
 	int value = map[row][col];
@@ -4098,6 +4184,7 @@ void Paint(HWND hWnd)
 	DrawGameHud(hdc_memBuffer, hdc_loadBmp);
 	//绘制游戏胜利界面
 	DrawResultScreen(hdc_memBuffer, hdc_loadBmp);
+	DrawPauseMenu(hdc_memBuffer, hdc_loadBmp);
 
 
 	// 绘制按钮到缓存
