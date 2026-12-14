@@ -1926,10 +1926,19 @@ void DrawResultScreen(HDC hdc_memBuffer, HDC hdc_loadBmp)
 
 	if (currentStage->stageID == STAGE_WIN)
 	{
+		bool duoWin =
+			matchWinner >= 0 &&
+			matchWinner < (int)units.size() &&
+			units.size() >= 2 &&
+			units[1]->side == UNIT_SIDE_MATE &&
+			units[matchWinner]->img != NULL;
+
+		int winY = duoWin ? 395 : 200;
+
 		SelectObject(hdc_loadBmp, bmp_Win);
 		TransparentBlt(
 			hdc_memBuffer,
-			(WINDOW_WIDTH - 2 * WIN_SIZE_X) / 2, 200,
+			(WINDOW_WIDTH - 2 * WIN_SIZE_X) / 2, winY,
 			2 * WIN_SIZE_X, 2 * WIN_SIZE_Y,
 			hdc_loadBmp,
 			0, 0,
@@ -1937,31 +1946,42 @@ void DrawResultScreen(HDC hdc_memBuffer, HDC hdc_loadBmp)
 			RGB(255, 255, 255)
 			);
 
-		if (matchWinner >= 0 &&
-			matchWinner < (int)units.size() &&
-			units.size() >= 2 &&
-			units[1]->side == UNIT_SIDE_MATE &&
-			units[matchWinner]->img != NULL)
+		if (duoWin)
 		{
 			Unit* winner = units[matchWinner];
 			HBITMAP arrow = (matchWinner == 0) ? bmp_Arrow : bmp_Arrow2;
 
+			// Bright badge behind the arrow so the blue arrow does not blend
+			// into the water-coloured top of the result background.
+			HBRUSH badgeBrush = CreateSolidBrush(RGB(255, 246, 205));
+			HPEN badgePen = CreatePen(PS_SOLID, 3, RGB(228, 175, 75));
+			HBRUSH oldBadgeBrush = (HBRUSH)SelectObject(hdc_memBuffer, badgeBrush);
+			HPEN oldBadgePen = (HPEN)SelectObject(hdc_memBuffer, badgePen);
+			Ellipse(hdc_memBuffer, 442, 50, 582, 190);
+			SelectObject(hdc_memBuffer, oldBadgeBrush);
+			SelectObject(hdc_memBuffer, oldBadgePen);
+			DeleteObject(badgeBrush);
+			DeleteObject(badgePen);
+
 			SelectObject(hdc_loadBmp, arrow);
 			TransparentBlt(
 				hdc_memBuffer,
-				70, 110,
-				ARROW_SIZE_X, ARROW_SIZE_Y,
+				WINDOW_WIDTH / 2 - (ARROW_SIZE_X * 3) / 4, 60,
+				(ARROW_SIZE_X * 3) / 2, (ARROW_SIZE_Y * 3) / 2,
 				hdc_loadBmp,
 				0, 0,
 				ARROW_SIZE_X, ARROW_SIZE_Y,
 				RGB(255, 255, 255)
 			);
 
+			int charW = (int)(UNIT_SIZE_X * 2);
+			int charH = (int)(UNIT_SIZE_Y * 2);
+
 			SelectObject(hdc_loadBmp, winner->img);
 			TransparentBlt(
 				hdc_memBuffer,
-				60, 210,
-				(int)(UNIT_SIZE_X * 2), (int)(UNIT_SIZE_Y * 2),
+				WINDOW_WIDTH / 2 - charW / 2, 202,
+				charW, charH,
 				hdc_loadBmp,
 				0, 0,
 				UNIT_BITMAP_SIZE_X, UNIT_BITMAP_SIZE_Y,
@@ -2364,9 +2384,23 @@ void ShowResultButtons()
 		Button* button = buttons[i];
 
 		if (button->buttonID == BUTTON_PLAYAGAIN)
+		{
 			button->visible = true;
+
+			bool duoWin =
+				currentStage != NULL &&
+				currentStage->stageID == STAGE_WIN &&
+				units.size() >= 2 &&
+				units[1]->side == UNIT_SIDE_MATE;
+
+			button->y = duoWin
+				? 595
+				: (WINDOW_WIDTH - BUTTON_PLAYAGAIN_HEIGHT) / 2;
+		}
 		else
+		{
 			button->visible = false;
+		}
 	}
 }
 
