@@ -205,6 +205,10 @@ struct Unit
 	int bubblesleft;//剩余炸弹数量
 	int max_bomb;   //弹夹容量
 	int enhance_bomb; //增强炸弹的数量
+	bool hasRevive;   //复活道具：免死一次
+	bool hasShield;   //护盾道具：抵挡一次爆炸
+	DWORD invincibleUntil; //受伤后的无敌截止时间戳（GetTickCount）
+	DWORD frozenUntil;     //冰冻截止时间戳（GetTickCount）
 };
 
 struct Bubble

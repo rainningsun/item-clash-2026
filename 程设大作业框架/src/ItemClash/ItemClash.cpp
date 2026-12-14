@@ -33,6 +33,16 @@ void PlayDeathSound();
 void PlayVictorySound();
 void PlayDefeatSound();             // 玩家交互-玩家/AI被泡泡炸到则扣血，血量为 0 则死亡
 
+// 体验打磨音效（全部由代码在内存中合成 WAV）
+void PlayPlaceSound();
+void PlayPickupSound();
+void PlayHurtSound();
+void PlayShieldSound();
+void PlayShieldBreakSound();
+void PlayReviveSound();
+void PlayFreezeSound();
+void PlayFinalCountdownSound();
+
 void BasicAttack(HWND hWnd);                              // AI交互-电脑距离够近时放置泡泡
 void ComputerMove(HWND hWnd);                             // AI交互-电脑躲开爆炸范围，并朝玩家走近
 
@@ -43,6 +53,17 @@ void ApplyHeart(Unit* unit);                              // 爱心道具交互-
 void ApplyAmmoBox(Unit* unit);                            // 泡泡道具交互-可同时放置的泡泡数加 1，上限 3
 void ApplyPowerPotion(Unit* unit);                        // 威力道具交互-获得一次加强，下一颗泡泡范围为 2
 void SetBubblePower(Unit* unit, Bubble* newBubble);       // 范围道具交互-决定这颗泡泡的爆炸范围，有加强次数就消耗一次
+void ApplyRevivePotion(Unit* unit);                       // 复活徽章：获得一次免死机会
+void ApplyShieldPotion(Unit* unit);                       // 护盾药水：抵挡一次爆炸伤害
+void ApplyFreezePotion(Unit* user);                       // 冰冻药水：冻结对方约 2 秒
+bool IsUnitFrozen(Unit* unit);
+bool IsUnitInvincible(Unit* unit);
+int GetUnitBubbleRange(Unit* unit);
+HBITMAP CreateItemBitmap(HDC hdc, int kind);
+void DrawUnitStatusEffects(HDC hdc, Unit* unit);
+void DrawHudStatusBadges(HDC hdc, HDC hdcBmp, Unit* unit, int x, int y, int size);
+void FillAlphaRect(HDC hdc, int x, int y, int w, int h, COLORREF color, BYTE alpha);
+void DrawCenteredText(HDC hdc, const wchar_t* text, int centerX, int y, int size, COLORREF color);
 
 
 void StartCountdown(HWND hWnd);                           // 场景交互-开局 90 秒倒计时
@@ -63,6 +84,24 @@ const double BLAST_HIT_HALF_H = 30.0;
 #define MAX_BOMB       3    //最大弹匣容量
 #define TIMER          5001
 #define TIMER_SETTLE   5002 //游戏内计时器ID
+
+// 道具编号：0-3 为原有道具，4-6 为新增道具，7 表示无道具
+#define ITEM_SPEED     0
+#define ITEM_HEART     1
+#define ITEM_AMMO      2
+#define ITEM_POWER     3
+#define ITEM_REVIVE    4
+#define ITEM_FREEZE    5
+#define ITEM_SHIELD    6
+#define ITEM_KIND_COUNT 7
+#define ITEM_NONE      7
+
+// 新机制时间参数（毫秒）
+#define INVINCIBLE_DURATION_MS 1200
+#define REVIVE_INVINCIBLE_MS   1500
+#define SHIELD_INVINCIBLE_MS   1000
+#define FREEZE_DURATION_MS     2000
+#define FINAL_COUNTDOWN_THRESHOLD 30
 
 // 全局变量:
 HINSTANCE hInst;								// 当前实例
@@ -133,7 +172,7 @@ int pointer[] = {1,0,0,0,0};  //记录选角色时箭头指向的角色
 int pointer2[] = {0,1,0,0,0};  //记录玩家2选角色时箭头指向的角色
 int pointerAI[] = {0,1,0,0,0}; //单人模式 AI 对手选择（默认第 2 个主角）
 int duoRoleNum = 2;          //双人选角页的可选角色数
-vector<HBITMAP> items;      //四种道具（回血，加强炸弹，扩充弹匣，加速）
+vector<HBITMAP> items;      //七种道具（加速、回血、弹药匣、威力、复活徽章、冰冻药水、护盾药水）
 vector<HBITMAP> nums;       //九个数字
 vector<Button*> buttons;	//按钮	
 vector<Bubble*> bubbles;	//泡泡
@@ -257,20 +296,20 @@ int mapTemplates[MAP_COUNT][12][12] = {
 		{2,2,2,2,2,2,2,2,2,2,2,2}
 	}
 };
-//初始道具掉落编辑0-3：加速、加血、加泡泡、加威力
+//道具数组：0 加速、1 回血、2 弹药匣、3 威力、4 复活徽章、5 冰冻药水、6 护盾药水、7 无道具
 int item[][12] = {
-	{4,4,4,4,4,4,4,4,4,4,4,4},
-	{4,4,4,4,4,4,4,4,4,4,4,4},
-	{4,4,4,4,4,4,4,4,4,4,4,4},
-	{4,4,4,4,4,4,4,4,4,4,4,4},
-	{4,4,4,4,4,4,4,4,4,4,4,4},
-	{4,4,4,4,4,4,4,4,4,4,4,4},
-	{4,4,4,4,4,4,4,4,4,4,4,4},
-	{4,4,4,4,4,4,4,4,4,4,4,4},
-	{4,4,4,4,4,4,4,4,4,4,4,4},
-	{4,4,4,4,4,4,4,4,4,4,4,4},
-	{4,4,4,4,4,4,4,4,4,4,4,4},
-	{4,4,4,4,4,4,4,4,4,4,4,4},
+	{ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE},
+	{ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE},
+	{ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE},
+	{ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE},
+	{ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE},
+	{ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE},
+	{ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE},
+	{ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE},
+	{ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE},
+	{ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE},
+	{ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE},
+	{ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE},
 };
 
 
@@ -444,6 +483,216 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 
 // 初始化游戏窗体函数
+// 新增道具图标：32x32 像素画，2x2 放大到 64x64，与现有像素风道具保持一致
+static const char* ICON_REVIVE_ROWS[32] = {
+    ".............000000.............",
+    "............01111120............",
+    "............01000020............",
+    "............01000020............",
+    "............02222220............",
+    "............000030000...........",
+    "..........0044444444400.........",
+    ".........034455555554430........",
+    "........04466565656555440.......",
+    ".......0366755888885555540......",
+    "......046675888888899555540.....",
+    ".....0436758888AAA9999555340....",
+    ".....04665888ABBBCDE99955540....",
+    "....04457888AABBBCEEE99955440...",
+    "....0465688AFABBBCDEDE9955540...",
+    "....0455788EEEBBBCEEEE9995540...",
+    "....046588DBBBBBBBBBBBD995G40...",
+    "...0445588EBBBBBBBBBBBE9955440..",
+    "....046588DBBBBBBBBBBBD995G40...",
+    "....0455889CCCCCCCCCCC9995540...",
+    "....0465599HIHBBBCIHIH99G5G40...",
+    "....04455999HHBBBCHHH99955440...",
+    ".....04555999HBBBCIH9995GG40....",
+    ".....0445559999HHH999955G440....",
+    "......0455559999999995GGG40.....",
+    ".......045555599999555GG40......",
+    "........04455555G5G5GG440.......",
+    ".........044455555554440........",
+    "..........0044444444400.........",
+    "............000040000...........",
+    "................0...............",
+    "................................",
+};
+static const unsigned int ICON_REVIVE_PALETTE[19] = {
+    0x00362008, 0x00FFE88A, 0x00985E16, 0x00FFF4A8, 0x00D69A24, 0x00E2A42A, 0x00FFE068, 0x00FFF8BE,
+    0x00BC7E1C, 0x00663E0E, 0x0054C880, 0x00FFFADC, 0x00D4EEBE, 0x00258A53, 0x002CA060, 0x003FA468,
+    0x008E5812, 0x001C7044, 0x00247E4D,
+};
+
+static const char* ICON_FREEZE_ROWS[32] = {
+    "................................",
+    "............00000000............",
+    "...........0111112220...........",
+    "...........0133332220...........",
+    "...........0133332220...........",
+    "...........0222222220...........",
+    "...........4444444444...........",
+    "...........0567777650...........",
+    "...........0567777650...........",
+    "..........005888888800..........",
+    ".........09999999999990.........",
+    "........0A8BCCCCCCCCCC80........",
+    ".......0AABCCDDDDDDDCCC80.......",
+    ".......0AEEEEEEEDDDDDDCC80......",
+    "......08CBFFFFFFEEEEEEFFC80.....",
+    "......0AGGGGGGGGHFFFFFFFF80.....",
+    ".....08AIIIIIIIJHJGGGGGGGC80....",
+    ".....08CIIIIIIIIHIIIIIIIIC80....",
+    ".....08IIIIIHIIIHIIIHIIIII80....",
+    ".....08IIIIIIIHIHIHIIIIIII80....",
+    ".....08IGGIIGGIIHGIIGGIKLL80....",
+    ".....08CMMMMMMHMHMHMMMMNNC80....",
+    ".....08COPOPHPOPHPOPHPOQRC80....",
+    "......08SSSSSSSSHSSSSSSTT80.....",
+    "......08CUVUVUVJHJVUVUVWC80.....",
+    ".......08CXXXXXXHXXXXXXC80......",
+    "........08CYYYYYYYYYYYC80.......",
+    ".........08CYYYYYYYYYC80........",
+    "..........0888CZZZC8880.........",
+    "...........00888888800..........",
+    ".............0000000............",
+    "................................",
+};
+static const unsigned int ICON_FREEZE_PALETTE[36] = {
+    0x00121C30, 0x00F4CA6E, 0x00945C1C, 0x00CD8C34, 0x006A3E10, 0x00EBF8FF, 0x0080B6D6, 0x00B9DDF0,
+    0x0068A4C8, 0x0041708F, 0x00F8FDFF, 0x00DEF7FF, 0x0096CFE8, 0x00CBE9F5, 0x00E0FAFF, 0x00C4F4FF,
+    0x0080E2FC, 0x00F6FDFF, 0x00309CE6, 0x00BCF0FF, 0x001E67B2, 0x004287BC, 0x002C92DE, 0x001C63AE,
+    0x003494DA, 0x002786D4, 0x001A5DAA, 0x002064AC, 0x00227ACA, 0x001858A5, 0x001D6EC1, 0x002C7FCA,
+    0x001552A1, 0x001862B7, 0x00165CB2, 0x00134E9F,
+};
+
+static const char* ICON_SHIELD_ROWS[32] = {
+    ".............000000.............",
+    "............01111120............",
+    "............01333320............",
+    "............01333320............",
+    "...........0455555540...........",
+    "...........0455555540...........",
+    "...........0455665540...........",
+    ".........00066666666000.........",
+    "......00066666777766899000......",
+    ".....066666777AAAA777999990.....",
+    "....06667777BBCCCCBB77779990....",
+    "....06677DDBBBBBBBBBBBB77990....",
+    "....0887EEEFFFFGGFFFFFFF7990....",
+    "....0887EHHFFFGIJGFFFFFF7990....",
+    ".....087KHHFLFGIJGLFLFLF790.....",
+    ".....087EEGHGGGIJGGGGGFF790.....",
+    ".....087KGJJHJJJJJJJJJGF790.....",
+    ".....087EEGGJJJJJJJJGGMM790.....",
+    ".....0887NOPGJJJJJJGQPR7990.....",
+    "......097SSTGJJJJJJGTTU790......",
+    "......0997VWGJJJJJJGXW7990......",
+    ".......097YZGJJGGJaGZZ790.......",
+    ".......0997bGJGbcGaGc7990.......",
+    "........0977dGddddGd7790........",
+    ".........0997dddddd7990.........",
+    "..........0997dddd7990..........",
+    "...........0997dd7990...........",
+    "............09977990............",
+    ".............099990.............",
+    "..............0990..............",
+    "...............00...............",
+    "................................",
+};
+static const unsigned int ICON_SHIELD_PALETTE[40] = {
+    0x00261C0C, 0x00F8D070, 0x00945A1A, 0x00D08C32, 0x00EEFAFF, 0x00B4DCF2, 0x00FFE784, 0x005C380C,
+    0x00FFD65C, 0x00A86616, 0x00DCF8FF, 0x0099E9FD, 0x0092E4FC, 0x00C1F2FE, 0x008CCBF3, 0x002492E4,
+    0x0076480E, 0x00F6FDFF, 0x00FFF6B2, 0x00FFE06C, 0x00AFEEFE, 0x0070E0FC, 0x001869B8, 0x008BC6EE,
+    0x008FCBF0, 0x002187DA, 0x002A92DE, 0x001C69B5, 0x008AC2EA, 0x001E7DD1, 0x00155EAD, 0x008DC3E8,
+    0x001B72C7, 0x00257FCD, 0x0087B8E1, 0x001867BD, 0x00D69424, 0x00155DB4, 0x00206DBD, 0x001252AA,
+};
+
+
+int DecodeItemPaletteIndex(char c)
+{
+	if (c >= '0' && c <= '9') return c - '0';
+	if (c >= 'A' && c <= 'Z') return c - 'A' + 10;
+	if (c >= 'a' && c <= 'z') return c - 'a' + 36;
+	return -1;
+}
+
+HBITMAP CreateItemBitmap(HDC hdc, int kind)
+{
+	if (hdc == NULL) return NULL;
+
+	const char* const* rows = NULL;
+	const unsigned int* palette = NULL;
+	int paletteCount = 0;
+
+	if (kind == ITEM_REVIVE)
+	{
+		rows = ICON_REVIVE_ROWS;
+		palette = ICON_REVIVE_PALETTE;
+		paletteCount = (int)(sizeof(ICON_REVIVE_PALETTE) / sizeof(ICON_REVIVE_PALETTE[0]));
+	}
+	else if (kind == ITEM_FREEZE)
+	{
+		rows = ICON_FREEZE_ROWS;
+		palette = ICON_FREEZE_PALETTE;
+		paletteCount = (int)(sizeof(ICON_FREEZE_PALETTE) / sizeof(ICON_FREEZE_PALETTE[0]));
+	}
+	else if (kind == ITEM_SHIELD)
+	{
+		rows = ICON_SHIELD_ROWS;
+		palette = ICON_SHIELD_PALETTE;
+		paletteCount = (int)(sizeof(ICON_SHIELD_PALETTE) / sizeof(ICON_SHIELD_PALETTE[0]));
+	}
+	else
+	{
+		return NULL;
+	}
+
+	BITMAPINFO bi;
+	ZeroMemory(&bi, sizeof(bi));
+	bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+	bi.bmiHeader.biWidth = ITEM_WIDTH;
+	bi.bmiHeader.biHeight = -ITEM_HEIGHT;
+	bi.bmiHeader.biPlanes = 1;
+	bi.bmiHeader.biBitCount = 32;
+	bi.bmiHeader.biCompression = BI_RGB;
+
+	void* bits = NULL;
+	HBITMAP bmp = CreateDIBSection(hdc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+	if (bmp == NULL || bits == NULL)
+	{
+		if (bmp != NULL) DeleteObject(bmp);
+		return NULL;
+	}
+
+	unsigned int* pixels = (unsigned int*)bits;
+	const int pixelCount = ITEM_WIDTH * ITEM_HEIGHT;
+	for (int i = 0; i < pixelCount; ++i)
+		pixels[i] = 0x00FFFFFF;
+
+	for (int y = 0; y < 32; ++y)
+	{
+		for (int x = 0; x < 32; ++x)
+		{
+			char code = rows[y][x];
+			if (code == '.') continue;
+
+			int index = DecodeItemPaletteIndex(code);
+			if (index < 0 || index >= paletteCount) continue;
+
+			unsigned int color = palette[index];
+			int px = x * 2;
+			int py = y * 2;
+			pixels[(py + 0) * ITEM_WIDTH + px + 0] = color;
+			pixels[(py + 0) * ITEM_WIDTH + px + 1] = color;
+			pixels[(py + 1) * ITEM_WIDTH + px + 0] = color;
+			pixels[(py + 1) * ITEM_WIDTH + px + 1] = color;
+		}
+	}
+	GdiFlush();
+	return bmp;
+}
+
 void InitGame(HWND hWnd, WPARAM wParam, LPARAM lParam)
 {
 	//加载图像资源
@@ -459,6 +708,13 @@ void InitGame(HWND hWnd, WPARAM wParam, LPARAM lParam)
 	items.push_back(bmp_heart);
 	items.push_back(bmp_bomb_expansion);
 	items.push_back(bmp_bomb_enhance);
+	{
+		HDC hdcItems = GetDC(hWnd);
+		items.push_back(CreateItemBitmap(hdcItems, ITEM_REVIVE));
+		items.push_back(CreateItemBitmap(hdcItems, ITEM_FREEZE));
+		items.push_back(CreateItemBitmap(hdcItems, ITEM_SHIELD));
+		ReleaseDC(hWnd, hdcItems);
+	}
 	nums.push_back(bmp_0);
 	nums.push_back(bmp_1);
 	nums.push_back(bmp_2);
@@ -775,7 +1031,7 @@ void ResetMapAndItems()
 	{
 		for (int j = 0; j < (int)(sizeof(item[0]) / sizeof(item[0][0])); j++)
 		{
-			item[i][j] = 4;
+			item[i][j] = ITEM_NONE;
 		}
 	}
 }
@@ -1058,6 +1314,10 @@ Unit* CreateUnit(int side, int x, int y, int health, int max_bomb)
 	unit->bubblesleft = max_bomb;
 	unit->max_bomb = max_bomb;
 	unit->enhance_bomb = 0;
+	unit->hasRevive = false;
+	unit->hasShield = false;
+	unit->invincibleUntil = 0;
+	unit->frozenUntil = 0;
 	return unit;
 }
 
@@ -1543,6 +1803,17 @@ bool MoveUnitStep(HWND hWnd, Unit* unit)
 
 void MoveUnit(HWND hWnd, Unit* unit, bool keyLeft, bool keyUp, bool keyRight, bool keyDown)
 {
+	if (unit == NULL) return;
+	if (IsUnitFrozen(unit))
+	{
+		unit->state = UNIT_STATE_HOLD;
+		unit->frame_sequence = FRAMES_HOLD;
+		unit->frame_count = FRAMES_HOLD_COUNT;
+		unit->frame_id = 0;
+		unit->frame_column = 0;
+		unit->frame_row = unit->direction;
+		return;
+	}
 	if (keyLeft || keyUp || keyRight || keyDown) {
 		unit->state = UNIT_STATE_WALK;
 		unit->frame_sequence = FRAMES_WALK;
@@ -1583,7 +1854,18 @@ void UnitBehaviour_Rival(HWND hWnd) {
 	Unit* rival = units[1];
 
 	if (rival == NULL || !rival->alive)return;
-	
+
+	if (IsUnitFrozen(rival))
+	{
+		rival->state = UNIT_STATE_HOLD;
+		rival->frame_sequence = FRAMES_HOLD;
+		rival->frame_count = FRAMES_HOLD_COUNT;
+		rival->frame_id = 0;
+		rival->frame_column = 0;
+		rival->frame_row = rival->direction;
+		return;
+	}
+
 	//距离足够近时尝试攻击主角
 	//动画运行到下一帧
 	ComputerMove(hWnd);
@@ -1736,7 +2018,7 @@ bool Collision_detection(HWND hWnd, Unit* unit)
 		unit->side == UNIT_SIDE_MATE)) {
 		for (int r = 0;r < rows;++r) {
 			for (int c = 0;c < cols;++c) {
-				if (item[r][c] == 4)continue;
+				if (item[r][c] == ITEM_NONE)continue;
 
 				double left = c * BG_CELL_WIDTH;
 				double top = r * BG_CELL_HEIGHT;
@@ -1745,13 +2027,25 @@ bool Collision_detection(HWND hWnd, Unit* unit)
 
 				if (nextX + halfW > left && nextX - halfW < right &&
 					nextY + halfH > top && nextY - halfH < bottom) {
-					switch (item[r][c]) {
-					case 0: ApplySpeedPotion(hWnd, unit);break;
-					case 1: ApplyHeart(unit);break;
-					case 2: ApplyAmmoBox(unit);break;
-					case 3: ApplyPowerPotion(unit);break;
+					int picked = item[r][c];
+
+					// 复活徽章、护盾最多持有 1 个；已有时不重复拾取，道具保留在地图上
+					if (picked == ITEM_REVIVE && unit->hasRevive) continue;
+					if (picked == ITEM_SHIELD && unit->hasShield) continue;
+
+					item[r][c] = ITEM_NONE;
+					PlayPickupSound();
+
+					switch (picked) {
+					case ITEM_SPEED: ApplySpeedPotion(hWnd, unit);break;
+					case ITEM_HEART: ApplyHeart(unit);break;
+					case ITEM_AMMO: ApplyAmmoBox(unit);break;
+					case ITEM_POWER: ApplyPowerPotion(unit);break;
+					case ITEM_REVIVE: ApplyRevivePotion(unit);break;
+					case ITEM_FREEZE: ApplyFreezePotion(unit);break;
+					case ITEM_SHIELD: ApplyShieldPotion(unit);break;
+					default: break;
 					}
-					item[r][c] = 4;
 				}
 			}
 		}
@@ -1765,6 +2059,7 @@ void PlaceBubble(HWND hWnd, Unit* unit)
 	// TODO: 检查放置条件并创建炸弹。
 	if (currentStage == NULL || currentStage->timerOn == false)return;
 	if (unit == NULL || unit->alive == false)return;
+	if (IsUnitFrozen(unit))return;
 	if (unit->bubblesleft <= 0)return;
 
 	Bubble* newBubble = new Bubble();
@@ -1804,6 +2099,7 @@ void PlaceBubble(HWND hWnd, Unit* unit)
 
 	bubbles.push_back(newBubble);
 	SetTimer(hWnd, newBubble->timer_id, newBubble->count_down_duration, NULL);
+	PlayPlaceSound();
 
 	unit->bubblesleft--;
 	StartBubbleCooldown(hWnd, unit);
@@ -1869,7 +2165,7 @@ void explode(HWND hWnd, Bubble* bubble)
 				
 				if (rand() % 2 == 0)
 				{
-					item[r][c] = rand() % 4;
+					item[r][c] = rand() % ITEM_KIND_COUNT;
 				}
 
 				break;
@@ -2198,6 +2494,23 @@ void DrawGameHud(HDC hdc_memBuffer, HDC hdc_loadBmp)
 				NUM_WIDTH, NUM_HEIGHT,  //位图上绘制宽度高度
 				RGB(255, 255, 255));
 	}
+
+	// 侧栏底部状态图标：复活 / 护盾 / 冰冻（单人、双人共用位置）
+	if (currentStage->stageID == STAGE_1 || currentStage->stageID == STAGE_2)
+	{
+		if (units.size() >= 1)
+			DrawHudStatusBadges(hdc_memBuffer, hdc_loadBmp, units[0], WINDOW_WIDTH - SIDE_COL_WIDTH + 14, 724, 30);
+		if (units.size() >= 2)
+			DrawHudStatusBadges(hdc_memBuffer, hdc_loadBmp, units[1], WINDOW_WIDTH - SIDE_COL_WIDTH + 134, 724, 30);
+
+		// 最后 30 秒进度检测提示条
+		if (count_down > 0 && count_down <= FINAL_COUNTDOWN_THRESHOLD)
+		{
+			FillAlphaRect(hdc_memBuffer, 96, 6, 576, 40, RGB(25, 20, 45), 195);
+			DrawCenteredText(hdc_memBuffer, L"最后 30 秒：全体加速 · 泡泡范围 +1",
+				384, 12, 22, RGB(255, 225, 95));
+		}
+	}
 }
 
 void DrawHelpScreen(HDC hdc_memBuffer, HDC hdc_loadBmp)
@@ -2216,6 +2529,16 @@ void DrawHelpScreen(HDC hdc_memBuffer, HDC hdc_loadBmp)
 		0, 0,
 		SRCCOPY
 	);
+
+	// 在帮助页底部补充新增机制与道具说明
+	FillAlphaRect(hdc_memBuffer, 0, 716, WINDOW_WIDTH, 52, RGB(252, 248, 238), 245);
+	FillAlphaRect(hdc_memBuffer, 0, 716, WINDOW_WIDTH, 3, RGB(235, 120, 150), 255);
+	DrawCenteredText(hdc_memBuffer,
+		L"最后 30 秒：全体加速 + 泡泡范围 +1 ｜ 受击后扣血并短暂无敌闪烁",
+		WINDOW_WIDTH / 2, 718, 22, RGB(20, 60, 110));
+	DrawCenteredText(hdc_memBuffer,
+		L"新道具：复活徽章免死 1 次 ｜ 冰冻药水冻结 2 秒 ｜ 护盾药水抵挡 1 次爆炸",
+		WINDOW_WIDTH / 2, 741, 22, RGB(30, 30, 30));
 }
 
 void DrawTitleScreen(HDC hdc_memBuffer, HDC hdc_loadBmp)
@@ -2419,12 +2742,12 @@ void SpawnBattleUnits(int stageID)
 {
 	switch (stageID) {
 	case STAGE_1:
-		units.push_back(CreateUnit(UNIT_SIDE_ME, 160, 160, 1, 1));
-		units.push_back(CreateUnit(UNIT_SIDE_RIVAL, 608, 608, 1, 1));
+		units.push_back(CreateUnit(UNIT_SIDE_ME, 160, 160, MAX_HEALTH, 1));
+		units.push_back(CreateUnit(UNIT_SIDE_RIVAL, 608, 608, MAX_HEALTH, 1));
 		break;
 	case STAGE_2:
-		units.push_back(CreateUnit(UNIT_SIDE_ME, 160, 160, 1, 1));
-		units.push_back(CreateUnit(UNIT_SIDE_MATE, 608, 608, 1, 1));
+		units.push_back(CreateUnit(UNIT_SIDE_ME, 160, 160, MAX_HEALTH, 1));
+		units.push_back(CreateUnit(UNIT_SIDE_MATE, 608, 608, MAX_HEALTH, 1));
 		break;
 	default:
 		break;
@@ -2508,12 +2831,26 @@ void StartCountdown(HWND hWnd)
 	SetTimer(hWnd, TIMER, 1000, NULL);
 }
 
-// TODO: 倒计时 —— 每秒减 1，减到 0 进入超时；减到 30 时全体移速提高
+// 倒计时 —— 每秒减 1，减到 0 进入超时；减到 30 时触发“决战加速”
 void TickCountdown(HWND hWnd)
 {
 	if (count_down > 0)
 	{
 		count_down--;
+
+		if (count_down == FINAL_COUNTDOWN_THRESHOLD)
+		{
+			for (int i = 0; i < (int)units.size(); ++i)
+			{
+				Unit* unit = units[i];
+				if (unit != NULL && unit->alive)
+				{
+					unit->vx += 3;
+					unit->vy += 3;
+				}
+			}
+			PlayFinalCountdownSound();
+		}
 
 		if (count_down == 0)
 		{
@@ -3166,7 +3503,7 @@ void ComputerMove(HWND hWnd)
 
 				bool canPlaceBomb = (rival->bubblesleft > 0 &&
 					activeAiBombs < rival->max_bomb);
-				int range = (rival->enhance_bomb > 0) ? 2 : 1;
+				int range = GetUnitBubbleRange(rival);
 
 				if (bestOpenDir != -1)
 				{
@@ -3508,7 +3845,7 @@ bool AiTryPlaceBomb(HWND hWnd, Unit* unit)
 	if (activeBombs >= unit->max_bomb)
 		return false;
 
-	int escapeRange = (unit->enhance_bomb > 0) ? 2 : 1;
+	int escapeRange = GetUnitBubbleRange(unit);
 	int escapeDir = FindStraightEscapeDirection(unit, escapeRange);
 
 	int before = unit->bubblesleft;
@@ -3539,7 +3876,7 @@ bool TryBreakOut(HWND hWnd, Unit* unit, Unit* target)
 		return false;
 
 	// Do not suicide: there must be a safe cell outside the blast.
-	int range = (unit->enhance_bomb > 0) ? 2 : 1;
+	int range = GetUnitBubbleRange(unit);
 	if (!HasEscapeAfterBomb(unit, range))
 		return false;
 
@@ -3570,7 +3907,7 @@ void BasicAttack(HWND hWnd)
 	if (dist <= 64)
 	{
 		// 狭小空间里如果放完泡泡没有逃生路线，就不要自杀式放泡泡
-		int range = (rival->enhance_bomb > 0) ? 2 : 1;
+		int range = GetUnitBubbleRange(rival);
 
 		if (HasEscapeAfterBomb(rival, range))
 		{
@@ -3641,10 +3978,17 @@ void ApplyPowerPotion(Unit* unit)
 	}
 }
 
-// TODO: 威力药水 —— 有加强次数时本颗泡泡范围为 2，并消耗一次
+int GetUnitBubbleRange(Unit* unit)
+{
+	if (unit == NULL) return 1;
+	if (unit->enhance_bomb > 0) return 2;
+	if (count_down <= FINAL_COUNTDOWN_THRESHOLD) return 2;
+	return 1;
+}
+
+// 威力药水 + 末段决战：有加强次数时消耗一次；否则倒计时 <= 30 秒时范围 +1
 void SetBubblePower(Unit* unit, Bubble* newBubble)
 {
-	// TODO: 设置本次炸弹的爆炸范围。
 	if (unit == NULL || newBubble == NULL)return;
 
 	if (unit->enhance_bomb > 0)
@@ -3652,36 +3996,107 @@ void SetBubblePower(Unit* unit, Bubble* newBubble)
 		newBubble->range = 2;
 		unit->enhance_bomb--;
 	}
+	else if (count_down <= FINAL_COUNTDOWN_THRESHOLD)
+	{
+		newBubble->range = 2;
+	}
 	else
 	{
 		newBubble->range = 1;
 	}
 }
 
-// TODO: 死亡检测 —— 血量减到 0 即死亡
+bool IsUnitInvincible(Unit* unit)
+{
+	if (unit == NULL) return false;
+	return (LONG)(GetTickCount() - unit->invincibleUntil) < 0;
+}
+
+bool IsUnitFrozen(Unit* unit)
+{
+	if (unit == NULL || !unit->alive) return false;
+	return (LONG)(GetTickCount() - unit->frozenUntil) < 0;
+}
+
+// 受击顺序：无敌帧 > 护盾 > 扣血（仍存活则进入无敌帧）> 复活徽章 > 死亡
 void ApplyBlastHit(Unit* unit, bool inFlame)
 {
-	// TODO: 处理单位受击和死亡状态。
 	if (unit == NULL || unit->alive == false)return;
+	if (!inFlame) return;
 
-	if (inFlame)
+	DWORD now = GetTickCount();
+	if ((LONG)(now - unit->invincibleUntil) < 0) return;
+
+	if (unit->hasShield)
 	{
-		unit->health--;
+		unit->hasShield = false;
+		unit->invincibleUntil = now + SHIELD_INVINCIBLE_MS;
+		PlayShieldBreakSound();
+		return;
 	}
 
-	if (unit->health <= 0)
-	{
-		unit->health = 0;
-		unit->alive = false;
+	unit->health--;
 
-		if (!unit->dying)
-		{
-			unit->dying = true;
-			unit->deathTime = GetTickCount();
-			PlayDeathSound();
-		}
+	if (unit->health > 0)
+	{
+		unit->invincibleUntil = now + INVINCIBLE_DURATION_MS;
+		PlayHurtSound();
+		return;
 	}
 
+	if (unit->hasRevive)
+	{
+		unit->hasRevive = false;
+		unit->health = 1;
+		unit->invincibleUntil = now + REVIVE_INVINCIBLE_MS;
+		PlayReviveSound();
+		return;
+	}
+
+	unit->health = 0;
+	unit->alive = false;
+
+	if (!unit->dying)
+	{
+		unit->dying = true;
+		unit->deathTime = now;
+		PlayDeathSound();
+	}
+}
+
+void ApplyRevivePotion(Unit* unit)
+{
+	if (unit == NULL || unit->hasRevive) return;
+	unit->hasRevive = true;
+	PlayReviveSound();
+}
+
+void ApplyShieldPotion(Unit* unit)
+{
+	if (unit == NULL || unit->hasShield) return;
+	unit->hasShield = true;
+	PlayShieldSound();
+}
+
+void ApplyFreezePotion(Unit* user)
+{
+	if (user == NULL) return;
+
+	DWORD until = GetTickCount() + FREEZE_DURATION_MS;
+	bool frozeAny = false;
+	for (int i = 0; i < (int)units.size(); ++i)
+	{
+		Unit* target = units[i];
+		if (target == NULL || !target->alive) continue;
+		if (target->side == user->side) continue;
+
+		target->frozenUntil = until;
+		frozeAny = true;
+	}
+	if (frozeAny)
+	{
+		PlayFreezeSound();
+	}
 }
 
 void DrawSelectionLabel(HDC hdc, int centerX, int y, const wchar_t* text, COLORREF color)
@@ -3756,6 +4171,106 @@ void DrawCenteredText(HDC hdc, const wchar_t* text, int centerX, int y, int size
 
 	SelectObject(hdc, oldFont);
 	DeleteObject(font);
+}
+
+// 角色身上的状态表现：护盾光环、冰冻覆盖、复活徽章小标记
+void DrawUnitStatusEffects(HDC hdc, Unit* unit)
+{
+	if (hdc == NULL || unit == NULL || !unit->alive) return;
+
+	int cx = unit->x;
+	int cy = unit->y;
+
+	if (unit->hasShield)
+	{
+		HPEN outerPen = CreatePen(PS_SOLID, 3, RGB(70, 200, 255));
+		HPEN innerPen = CreatePen(PS_SOLID, 1, RGB(200, 245, 255));
+		HPEN oldPen = (HPEN)SelectObject(hdc, outerPen);
+		HBRUSH oldBrush = (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
+
+		Ellipse(hdc, cx - 29, cy - 38, cx + 29, cy + 34);
+		SelectObject(hdc, innerPen);
+		Ellipse(hdc, cx - 25, cy - 34, cx + 25, cy + 30);
+
+		SelectObject(hdc, oldPen);
+		SelectObject(hdc, oldBrush);
+		DeleteObject(outerPen);
+		DeleteObject(innerPen);
+	}
+
+	if (IsUnitFrozen(unit))
+	{
+		FillAlphaRect(hdc, cx - 25, cy - 34, 50, 66, RGB(110, 205, 255), 110);
+
+		HPEN pen = CreatePen(PS_SOLID, 2, RGB(220, 248, 255));
+		HPEN oldPen = (HPEN)SelectObject(hdc, pen);
+		HBRUSH oldBrush = (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
+		Rectangle(hdc, cx - 25, cy - 34, cx + 25, cy + 32);
+
+		MoveToEx(hdc, cx - 19, cy - 23, NULL);
+		LineTo(hdc, cx - 9, cy - 12);
+		MoveToEx(hdc, cx + 19, cy + 14, NULL);
+		LineTo(hdc, cx + 9, cy + 3);
+		MoveToEx(hdc, cx + 18, cy - 25, NULL);
+		LineTo(hdc, cx + 10, cy - 15);
+		MoveToEx(hdc, cx - 18, cy + 20, NULL);
+		LineTo(hdc, cx - 11, cy + 10);
+
+		SelectObject(hdc, oldPen);
+		SelectObject(hdc, oldBrush);
+		DeleteObject(pen);
+	}
+
+	if (unit->hasRevive)
+	{
+		int bx = cx + 20;
+		int by = cy - 35;
+
+		HBRUSH gold = CreateSolidBrush(RGB(255, 208, 70));
+		HPEN outline = CreatePen(PS_SOLID, 2, RGB(150, 95, 10));
+		HPEN crossPen = CreatePen(PS_SOLID, 3, RGB(35, 160, 88));
+
+		HPEN oldPen = (HPEN)SelectObject(hdc, outline);
+		HBRUSH oldBrush = (HBRUSH)SelectObject(hdc, gold);
+		Ellipse(hdc, bx - 9, by - 9, bx + 9, by + 9);
+
+		SelectObject(hdc, crossPen);
+		MoveToEx(hdc, bx - 4, by, NULL);
+		LineTo(hdc, bx + 5, by);
+		MoveToEx(hdc, bx, by - 5, NULL);
+		LineTo(hdc, bx, by + 4);
+
+		SelectObject(hdc, oldBrush);
+		SelectObject(hdc, oldPen);
+		DeleteObject(gold);
+		DeleteObject(outline);
+		DeleteObject(crossPen);
+	}
+}
+
+// 侧栏底部状态图标：复活 / 护盾 / 冰冻
+void DrawHudStatusBadges(HDC hdc, HDC hdcBmp, Unit* unit, int x, int y, int size)
+{
+	if (hdc == NULL || hdcBmp == NULL || unit == NULL || !unit->alive) return;
+
+	int badgeIds[3];
+	int count = 0;
+	if (unit->hasRevive) badgeIds[count++] = ITEM_REVIVE;
+	if (unit->hasShield) badgeIds[count++] = ITEM_SHIELD;
+	if (IsUnitFrozen(unit)) badgeIds[count++] = ITEM_FREEZE;
+
+	int step = size + 3;
+	for (int i = 0; i < count; ++i)
+	{
+		int id = badgeIds[i];
+		if (id < 0 || id >= (int)items.size() || items[id] == NULL) continue;
+
+		SelectObject(hdcBmp, items[id]);
+		TransparentBlt(
+			hdc, x + i * step, y, size, size,
+			hdcBmp, 0, 0, ITEM_WIDTH, ITEM_HEIGHT,
+			RGB(255, 255, 255));
+	}
 }
 
 void DrawPauseMenu(HDC hdc, HDC)
@@ -4098,7 +4613,7 @@ void Paint(HWND hWnd)
 		{
 			for (int j = 0; j < sizeof(item[0]) / sizeof(item[0][0]); j++)
 			{
-				if (item[i][j] >= 0 && item[i][j] <= 3)
+				if (item[i][j] >= 0 && item[i][j] < ITEM_KIND_COUNT)
 				{
 					SelectObject(hdc_loadBmp, items[item[i][j]]);
 					TransparentBlt(
@@ -4170,7 +4685,13 @@ void Paint(HWND hWnd)
 
 			bool drawUnit = unit->alive;
 			bool deathFlash = false;
+			bool hurtFlash = false;
 			double deathScale = 1.0;
+
+			if (unit->alive && IsUnitInvincible(unit))
+			{
+				hurtFlash = ((GetTickCount() / 70) % 2 == 0);
+			}
 
 			if (!drawUnit && unit->dying)
 			{
@@ -4199,7 +4720,7 @@ void Paint(HWND hWnd)
 
 				HBITMAP drawImg = unit->img;
 
-				if (deathFlash)
+				if (deathFlash || hurtFlash)
 				{
 					for (int j = 0; j < (int)roles.size() && j < (int)whiteRoles.size(); ++j)
 					{
@@ -4222,6 +4743,10 @@ void Paint(HWND hWnd)
 					RGB(255, 255, 255)
 				);
 
+				if (unit->alive)
+				{
+					DrawUnitStatusEffects(hdc_memBuffer, unit);
+				}
 			}
 		}
 	}
@@ -4271,6 +4796,14 @@ vector<BYTE> sfxExplosionWav;
 vector<BYTE> sfxDeathWav;
 vector<BYTE> sfxVictoryWav;
 vector<BYTE> sfxDefeatWav;
+vector<BYTE> sfxPlaceWav;
+vector<BYTE> sfxPickupWav;
+vector<BYTE> sfxHurtWav;
+vector<BYTE> sfxShieldWav;
+vector<BYTE> sfxShieldBreakWav;
+vector<BYTE> sfxReviveWav;
+vector<BYTE> sfxFreezeWav;
+vector<BYTE> sfxFinalWav;
 bool sfxReady = false;
 
 short MakeSfxSample(double value)
@@ -4405,10 +4938,160 @@ void EnsureSoundEffects()
 		defeatSamples[i] = MakeSfxSample(value * 0.55);
 	}
 
+	// Place bubble: short rising "pop" chirp.
+	vector<short> placeSamples((int)(sampleRate * 0.13));
+	double placePhase = 0.0;
+	for (int i = 0; i < (int)placeSamples.size(); ++i)
+	{
+		double t = i / (double)sampleRate;
+		double progress = t / 0.13;
+		double frequency = 420.0 + 380.0 * progress;
+		placePhase += twoPi * frequency / sampleRate;
+		double env = exp(-t * 18.0);
+		double value = (sin(placePhase) * 0.65 + sin(placePhase * 2.0) * 0.14) * env * 0.6;
+		placeSamples[i] = MakeSfxSample(value);
+	}
+
+	// Pickup: bright two-note chime.
+	vector<short> pickupSamples((int)(sampleRate * 0.22));
+	const double pickupNotes[2] = { 880.0, 1318.5 };
+	for (int i = 0; i < (int)pickupSamples.size(); ++i)
+	{
+		double t = i / (double)sampleRate;
+		int idx = (t < 0.09) ? 0 : 1;
+		double local = (idx == 0) ? t : (t - 0.09);
+		double env = exp(-local * 12.0) * (idx == 0 ? 0.8 : 1.0);
+		double value = sin(twoPi * pickupNotes[idx] * local) * env * 0.5;
+		pickupSamples[i] = MakeSfxSample(value);
+	}
+
+	// Hurt: short falling buzz with a bit of noise.
+	vector<short> hurtSamples((int)(sampleRate * 0.20));
+	double hurtPhase = 0.0;
+	unsigned int hurtSeed = 0x51A7C3u;
+	for (int i = 0; i < (int)hurtSamples.size(); ++i)
+	{
+		double t = i / (double)sampleRate;
+		double progress = t / 0.20;
+		double frequency = 290.0 - 190.0 * progress;
+		hurtPhase += twoPi * frequency / sampleRate;
+		hurtSeed = hurtSeed * 1664525u + 1013904223u;
+		double noise = ((hurtSeed >> 8) & 0xFFFF) / 32767.5 - 1.0;
+		double env = exp(-t * 10.0);
+		double value = (sin(hurtPhase) * 0.55 + noise * 0.25) * env * 0.75;
+		hurtSamples[i] = MakeSfxSample(value);
+	}
+
+	// Shield activate: rising energy shimmer.
+	vector<short> shieldSamples((int)(sampleRate * 0.32));
+	double shieldPhase = 0.0;
+	for (int i = 0; i < (int)shieldSamples.size(); ++i)
+	{
+		double t = i / (double)sampleRate;
+		double progress = t / 0.32;
+		double frequency = 520.0 + 620.0 * progress;
+		shieldPhase += twoPi * frequency / sampleRate;
+		double env = (1.0 - exp(-t * 45.0)) * exp(-t * 5.0);
+		double value = (sin(shieldPhase) * 0.55 + sin(shieldPhase * 2.0) * 0.16) * env * 0.55;
+		shieldSamples[i] = MakeSfxSample(value);
+	}
+
+	// Shield break: falling crack + noise.
+	vector<short> shieldBreakSamples((int)(sampleRate * 0.22));
+	double breakPhase = 0.0;
+	unsigned int breakSeed = 0x2C9B41u;
+	for (int i = 0; i < (int)shieldBreakSamples.size(); ++i)
+	{
+		double t = i / (double)sampleRate;
+		double progress = t / 0.22;
+		double frequency = 900.0 - 640.0 * progress;
+		breakPhase += twoPi * frequency / sampleRate;
+		breakSeed = breakSeed * 1664525u + 1013904223u;
+		double noise = ((breakSeed >> 8) & 0xFFFF) / 32767.5 - 1.0;
+		double env = exp(-t * 9.0);
+		double value = (sin(breakPhase) * 0.42 + noise * 0.35) * env * 0.7;
+		shieldBreakSamples[i] = MakeSfxSample(value);
+	}
+
+	// Revive: short rising C5-E5-G5 chime with sparkle tail.
+	vector<short> reviveSamples((int)(sampleRate * 0.55));
+	const double reviveNotes[3] = { 523.25, 659.25, 783.99 };
+	for (int i = 0; i < (int)reviveSamples.size(); ++i)
+	{
+		double t = i / (double)sampleRate;
+		double value = 0.0;
+		if (t < 0.42)
+		{
+			int idx = (int)(t / 0.14);
+			if (idx > 2) idx = 2;
+			double local = t - idx * 0.14;
+			double env = exp(-local * 5.0);
+			value = (sin(twoPi * reviveNotes[idx] * local) * 0.6 +
+				sin(twoPi * reviveNotes[idx] * 2.0 * local) * 0.15) * env;
+		}
+		else
+		{
+			double tail = t - 0.42;
+			double env = exp(-tail * 6.0);
+			value = (sin(twoPi * 1046.5 * tail) * 0.5 + sin(twoPi * 783.99 * tail) * 0.25) * env;
+		}
+		reviveSamples[i] = MakeSfxSample(value * 0.55);
+	}
+
+	// Freeze: icy high shimmer with slow tremolo.
+	vector<short> freezeSamples((int)(sampleRate * 0.28));
+	double freezePhase = 0.0;
+	for (int i = 0; i < (int)freezeSamples.size(); ++i)
+	{
+		double t = i / (double)sampleRate;
+		double progress = t / 0.28;
+		double frequency = 1500.0 - 500.0 * progress;
+		freezePhase += twoPi * frequency / sampleRate;
+		double env = (1.0 - exp(-t * 60.0)) * exp(-t * 7.0);
+		double tremolo = 0.75 + 0.25 * sin(twoPi * 28.0 * t);
+		double value = (sin(freezePhase) * 0.45 + sin(freezePhase * 1.5) * 0.12) * env * tremolo * 0.5;
+		freezeSamples[i] = MakeSfxSample(value);
+	}
+
+	// Final countdown: two short warning beeps (660Hz then 880Hz).
+	vector<short> finalSamples((int)(sampleRate * 0.42));
+	for (int i = 0; i < (int)finalSamples.size(); ++i)
+	{
+		double t = i / (double)sampleRate;
+		double noteFreq = 0.0;
+		double local = 0.0;
+		if (t < 0.18)
+		{
+			noteFreq = 660.0;
+			local = t;
+		}
+		else if (t < 0.36)
+		{
+			noteFreq = 880.0;
+			local = t - 0.18;
+		}
+		double value = 0.0;
+		if (noteFreq > 0.0)
+		{
+			double env = (1.0 - exp(-local * 90.0)) * exp(-local * 10.0);
+			value = (sin(twoPi * noteFreq * local) * 0.6 +
+				sin(twoPi * noteFreq * 2.0 * local) * 0.15) * env * 0.5;
+		}
+		finalSamples[i] = MakeSfxSample(value);
+	}
+
 	sfxExplosionWav = BuildWav(explosionSamples, sampleRate);
 	sfxDeathWav = BuildWav(deathSamples, sampleRate);
 	sfxVictoryWav = BuildWav(victorySamples, sampleRate);
 	sfxDefeatWav = BuildWav(defeatSamples, sampleRate);
+	sfxPlaceWav = BuildWav(placeSamples, sampleRate);
+	sfxPickupWav = BuildWav(pickupSamples, sampleRate);
+	sfxHurtWav = BuildWav(hurtSamples, sampleRate);
+	sfxShieldWav = BuildWav(shieldSamples, sampleRate);
+	sfxShieldBreakWav = BuildWav(shieldBreakSamples, sampleRate);
+	sfxReviveWav = BuildWav(reviveSamples, sampleRate);
+	sfxFreezeWav = BuildWav(freezeSamples, sampleRate);
+	sfxFinalWav = BuildWav(finalSamples, sampleRate);
 	sfxReady = true;
 }
 
@@ -4441,6 +5124,54 @@ void PlayDefeatSound()
 {
 	EnsureSoundEffects();
 	PlaySfxBuffer(sfxDefeatWav);
+}
+
+void PlayPlaceSound()
+{
+	EnsureSoundEffects();
+	PlaySfxBuffer(sfxPlaceWav);
+}
+
+void PlayPickupSound()
+{
+	EnsureSoundEffects();
+	PlaySfxBuffer(sfxPickupWav);
+}
+
+void PlayHurtSound()
+{
+	EnsureSoundEffects();
+	PlaySfxBuffer(sfxHurtWav);
+}
+
+void PlayShieldSound()
+{
+	EnsureSoundEffects();
+	PlaySfxBuffer(sfxShieldWav);
+}
+
+void PlayShieldBreakSound()
+{
+	EnsureSoundEffects();
+	PlaySfxBuffer(sfxShieldBreakWav);
+}
+
+void PlayReviveSound()
+{
+	EnsureSoundEffects();
+	PlaySfxBuffer(sfxReviveWav);
+}
+
+void PlayFreezeSound()
+{
+	EnsureSoundEffects();
+	PlaySfxBuffer(sfxFreezeWav);
+}
+
+void PlayFinalCountdownSound()
+{
+	EnsureSoundEffects();
+	PlaySfxBuffer(sfxFinalWav);
 }
 
 HBITMAP CreateWhiteSilhouette(HWND hWnd, HBITMAP src)
