@@ -198,7 +198,9 @@ struct Unit
 	double vx;		//速度x
 	double vy;		//速度y
 	bool alive;
-	bool isProbe;     //是否存活
+	bool isProbe;
+	bool dying;
+	int deathTime;     //是否存活
 	int health;		//生命值
 	int bubblesleft;//剩余炸弹数量
 	int max_bomb;   //弹夹容量
@@ -217,6 +219,14 @@ struct Bubble
 	int timer_id;						//定时器id
 	int frame_id;
 	int frame_colume;
+};
+
+struct BrickBurst
+{
+	int x;
+	int y;
+	DWORD startTime;
+	int timer_id;
 };
 
 struct Explosion

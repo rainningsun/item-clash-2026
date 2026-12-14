@@ -5,7 +5,8 @@
 using namespace std;
 
 void LoadGameBitmaps(HINSTANCE hInstance);
-void InitSeasonBlockBitmaps(HWND hWnd);                 // 生成春、夏、秋、冬四套地图图块
+void InitSeasonBlockBitmaps(HWND hWnd);
+void CreateDeathSilhouettes(HWND hWnd);                 // 生成春、夏、秋、冬四套地图图块
 void ShowTitleButtons();                                  // 标题界面-显示游戏标题和开始按钮
 void ShowHelpButtons();                                   // 帮助界面-显示易于理解的游戏玩法/教程，有返回标题界面按钮
 void OpenPauseMenu(HWND hWnd);                            // 暂停界面-暂停对局，停止音乐，显示继续、重开、回标题
@@ -24,7 +25,8 @@ void CloseBattleBgm();                                    // 音乐交互-离开
 
 void PlaceBubbleByKey(HWND hWnd, WPARAM key);             // 玩家交互-双人模式空格放玩家1的泡泡，回车放玩家2的泡泡
 void ApplyBlastHit(Unit* unit, bool inFlame);
-bool HasEscapeAfterBomb(Unit* unit, int range);             // 玩家交互-玩家/AI被泡泡炸到则扣血，血量为 0 则死亡
+bool HasEscapeAfterBomb(Unit* unit, int range);
+void SettleMatch(HWND hWnd);             // 玩家交互-玩家/AI被泡泡炸到则扣血，血量为 0 则死亡
 
 void BasicAttack(HWND hWnd);                              // AI交互-电脑距离够近时放置泡泡
 void ComputerMove(HWND hWnd);                             // AI交互-电脑躲开爆炸范围，并朝玩家走近
@@ -54,7 +56,8 @@ const double BLAST_HIT_HALF_H = 30.0;
 #define MAX_ROLE_NUM       5    //最大角色数量（4 个主角 + 小魔鬼）
 #define MAX_HEALTH     3    //最大生命值
 #define MAX_BOMB       3    //最大弹匣容量
-#define TIMER          5001 //游戏内计时器ID
+#define TIMER          5001
+#define TIMER_SETTLE   5002 //游戏内计时器ID
 
 // 全局变量:
 HINSTANCE hInst;								// 当前实例
@@ -94,6 +97,7 @@ HBITMAP bmp_block;
 HBITMAP bmp_blockSeason[SEASON_COUNT]; // spring/summer/autumn/winter block sheets
 int currentSeason = 0;      // 0 spring, 1 summer, 2 autumn, 3 winter
 int aiForcedEscapeDir = -1; // straight escape direction chosen before AI bomb placement
+bool settlePending = false; // waiting for the death animation before showing result
 HBITMAP bmp_explosion;      //爆炸图像
 HBITMAP bmp_solo_side_col;  //单人模式侧栏
 HBITMAP bmp_duo_side_col;   //双人模式侧栏
@@ -117,7 +121,8 @@ HBITMAP bmp_9;
 
 Stage* currentStage = NULL; //当前场景状态
 vector<Unit*> units;		//单位
-vector<HBITMAP> roles;      //五个角色：4 个主角 + 小魔鬼
+vector<HBITMAP> roles;
+vector<HBITMAP> whiteRoles;      //五个角色：4 个主角 + 小魔鬼
 int pointer[] = {1,0,0,0,0};  //记录选角色时箭头指向的角色
 int pointer2[] = {0,1,0,0,0};  //记录玩家2选角色时箭头指向的角色
 int pointerAI[] = {0,1,0,0,0}; //单人模式 AI 对手选择（默认第 2 个主角）
@@ -126,9 +131,11 @@ vector<HBITMAP> items;      //四种道具（回血，加强炸弹，扩充弹�
 vector<HBITMAP> nums;       //九个数字
 vector<Button*> buttons;	//按钮	
 vector<Bubble*> bubbles;	//泡泡
-vector<Explosion*> explosions;  //爆炸效果
+vector<Explosion*> explosions;
+vector<BrickBurst*> brickBursts;  //爆炸效果
 int next_bubble_timer_id = 1001;		//下一个泡泡的计时器id
-int next_explosion_timer_id = 2001;     //下一个爆炸效果的计时器id
+int next_explosion_timer_id = 2001;
+int next_brick_timer_id = 2501;     //下一个爆炸效果的计时器id
 int next_CD_timer_id = 3001;            //下一个炸弹冷却的计时器id
 int next_speedup_timer_id = 4001;       //下一个加速计时器id
 
@@ -405,7 +412,16 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
         break;
     case WM_TIMER:
         // 定时器事件
-        if (currentStage != NULL && currentStage->timerOn) TimerUpdate(hWnd, wParam, lParam);
+        if (settlePending && wParam == TIMER_SETTLE)
+        {
+            settlePending = false;
+            KillTimer(hWnd, TIMER_SETTLE);
+            SettleMatch(hWnd);
+        }
+        else if (currentStage != NULL && currentStage->timerOn)
+        {
+            TimerUpdate(hWnd, wParam, lParam);
+        }
         break;
     case WM_PAINT:
         // 绘图
@@ -432,6 +448,7 @@ void InitGame(HWND hWnd, WPARAM wParam, LPARAM lParam)
 	roles.push_back(bmp_Unit_Role3);
 	roles.push_back(bmp_Unit_Role4);
 	roles.push_back(bmp_Unit_Rival);
+	CreateDeathSilhouettes(hWnd);
 	items.push_back(bmp_speedup);
 	items.push_back(bmp_heart);
 	items.push_back(bmp_bomb_expansion);
@@ -698,11 +715,18 @@ void DeleteExplosions()
 	explosions.clear();
 }
 
+void DeleteBrickBursts()
+{
+	for (int i = 0; i < (int)brickBursts.size(); i++) delete brickBursts[i];
+	brickBursts.clear();
+}
+
 //只关掉仍登记在对象上的计时器，id 继续递增，避免重开后旧消息撞上新泡泡
 void KillMatchTimers(HWND hWnd)
 {
 	for (int i = 0; i < (int)bubbles.size(); i++) KillTimer(hWnd, bubbles[i]->timer_id);
 	for (int i = 0; i < (int)explosions.size(); i++) KillTimer(hWnd, explosions[i]->timer_id);
+	for (int i = 0; i < (int)brickBursts.size(); i++) KillTimer(hWnd, brickBursts[i]->timer_id);
 	for (int i = 0; i < (int)cdTimers.size(); i++) KillTimer(hWnd, cdTimers[i].timerId);
 	for (int i = 0; i < (int)speedTimers.size(); i++) KillTimer(hWnd, speedTimers[i].timerId);
 	KillTimer(hWnd, TIMER);
@@ -713,9 +737,12 @@ void KillMatchTimers(HWND hWnd)
 void ClearMatch(HWND hWnd)
 {
 	KillMatchTimers(hWnd);
+	KillTimer(hWnd, TIMER_SETTLE);
+	settlePending = false;
 	DeleteUnits();
 	DeleteBubbles();
 	DeleteExplosions();
+	DeleteBrickBursts();
 	matchWinner = -1;
 }
 
@@ -724,6 +751,7 @@ void ReleaseProjectiles(HWND hWnd)
 	KillMatchTimers(hWnd);
 	DeleteBubbles();
 	DeleteExplosions();
+	DeleteBrickBursts();
 }
 
 void ResetMapAndItems()
@@ -807,6 +835,20 @@ Explosion* DetachExplosion(int timerId)
 	return NULL;
 }
 
+BrickBurst* DetachBrickBurst(int timerId)
+{
+	for (int i = 0; i < (int)brickBursts.size(); i++)
+	{
+		if (brickBursts[i]->timer_id == timerId)
+		{
+			BrickBurst* burst = brickBursts[i];
+			brickBursts.erase(brickBursts.begin() + i);
+			return burst;
+		}
+	}
+	return NULL;
+}
+
 Unit* TakeTimerUnit(vector<TimerBind>& binds, int timerId)
 {
 	for (int i = 0; i < (int)binds.size(); i++)
@@ -832,6 +874,14 @@ void FinishMatch(HWND hWnd, int stageId)
 {
 	CloseBattleBgm();
 	InitStage(hWnd, stageId);
+}
+
+void ScheduleSettle(HWND hWnd)
+{
+	if (settlePending) return;
+
+	settlePending = true;
+	SetTimer(hWnd, TIMER_SETTLE, 550, NULL);
 }
 
 void SettleMatch(HWND hWnd)
@@ -891,6 +941,11 @@ void TimerUpdate(HWND hWnd, WPARAM wParam, LPARAM lParam)
 	else if (Explosion* explosion = DetachExplosion(timerId))
 	{
 		delete explosion;
+		KillTimer(hWnd, timerId);
+	}
+	else if (BrickBurst* burst = DetachBrickBurst(timerId))
+	{
+		delete burst;
 		KillTimer(hWnd, timerId);
 	}
 	else if (Unit* unit = TakeTimerUnit(cdTimers, timerId))
@@ -997,6 +1052,8 @@ Unit* CreateUnit(int side, int x, int y, int health, int max_bomb)
 	unit->y = y;
 	unit->alive = true;
 	unit->isProbe = false;
+	unit->dying = false;
+	unit->deathTime = 0;
 	unit->health = health;
 	unit->bubblesleft = max_bomb;
 	unit->max_bomb = max_bomb;
@@ -1797,6 +1854,14 @@ void explode(HWND hWnd, Bubble* bubble)
 
 			if (map[r][c] == 1)
 			{
+				BrickBurst* burst = new BrickBurst();
+				burst->x = c * BG_CELL_WIDTH + BG_CELL_WIDTH / 2;
+				burst->y = r * BG_CELL_HEIGHT + BG_CELL_HEIGHT / 2;
+				burst->startTime = GetTickCount();
+				burst->timer_id = next_brick_timer_id++;
+				brickBursts.push_back(burst);
+				SetTimer(hWnd, burst->timer_id, 420, NULL);
+
 				map[r][c] = 0;
 				
 				if (rand() % 2 == 0)
@@ -1827,6 +1892,8 @@ void explode(HWND hWnd, Bubble* bubble)
 		}
 	}
 
+	bool anyDeath = false;
+
 	for (int i = 0;i < (int)units.size();++i)
 	{
 		Unit* unit = units[i];
@@ -1837,10 +1904,23 @@ void explode(HWND hWnd, Bubble* bubble)
 		int unitRow = unit->y / BG_CELL_HEIGHT;
 		int unitCol = unit->x / BG_CELL_WIDTH;
 
+		bool wasAlive = unit->alive;
 		ApplyBlastHit(unit, InMap(unitRow, unitCol) && flamed[unitRow][unitCol]);
+
+		if (wasAlive && !unit->alive)
+			anyDeath = true;
 	}
 
-	SettleMatch(hWnd);
+	if (anyDeath)
+	{
+		// Keep the game frame (and the explosion sprite) on screen briefly,
+		// then switch to WIN/LOSE. This is the death animation.
+		ScheduleSettle(hWnd);
+	}
+	else
+	{
+		SettleMatch(hWnd);
+	}
 }
 
 
@@ -3539,6 +3619,12 @@ void ApplyBlastHit(Unit* unit, bool inFlame)
 	{
 		unit->health = 0;
 		unit->alive = false;
+
+		if (!unit->dying)
+		{
+			unit->dying = true;
+			unit->deathTime = GetTickCount();
+		}
 	}
 
 }
@@ -3896,6 +3982,30 @@ void Paint(HWND hWnd)
 			}
 		}
 		//绘制泡泡
+		for (int i = 0; i < (int)brickBursts.size(); i++) {
+			BrickBurst* burst = brickBursts[i];
+			DWORD elapsed = GetTickCount() - burst->startTime;
+
+			if (elapsed >= 420)
+				continue;
+
+			double progress = elapsed / 420.0;
+			double radius = 8.0 + 30.0 * progress;
+			int piece = 6 - (int)(3 * progress);
+			if (piece < 2) piece = 2;
+
+			for (int k = 0; k < 6; ++k) {
+				double angle = k * 3.1415926 / 3.0;
+				int px = burst->x + (int)(cos(angle) * radius);
+				int py = burst->y + (int)(sin(angle) * radius - 8.0 * progress);
+
+				HBRUSH brush = CreateSolidBrush(RGB(220, 165, 75));
+				RECT rc = { px - piece / 2, py - piece / 2, px + piece / 2, py + piece / 2 };
+				FillRect(hdc_memBuffer, &rc, brush);
+				DeleteObject(brush);
+			}
+		}
+
 		for (int i = 0; i < bubbles.size(); i++) {
 			Bubble* bubble = bubbles[i];
 			SelectObject(hdc_loadBmp, bubble->img);
@@ -3926,18 +4036,61 @@ void Paint(HWND hWnd)
 		// 绘制存活的人物
 		for (int i = 0; i < units.size(); i++) {
 			Unit* unit = units[i];
-			if (unit->alive == true)
+
+			bool drawUnit = unit->alive;
+			bool deathFlash = false;
+			double deathScale = 1.0;
+
+			if (!drawUnit && unit->dying)
 			{
-				SelectObject(hdc_loadBmp, unit->img);
+				DWORD elapsed = GetTickCount() - unit->deathTime;
+				if (elapsed < 500)
+				{
+					drawUnit = true;
+
+					if (elapsed < 180)
+					{
+						deathFlash = ((elapsed / 35) % 2 == 0);
+					}
+					else
+					{
+						deathScale = 1.0 - 0.45 * ((elapsed - 180) / 320.0);
+					}
+				}
+			}
+
+			if (drawUnit)
+			{
+				int drawW = (int)(BATTLE_UNIT_SIZE_X * deathScale);
+				int drawH = (int)(BATTLE_UNIT_SIZE_Y * deathScale);
+				int drawX = unit->x - drawW / 2;
+				int drawY = unit->y - drawH / 2;
+
+				HBITMAP drawImg = unit->img;
+
+				if (deathFlash)
+				{
+					for (int j = 0; j < (int)roles.size() && j < (int)whiteRoles.size(); ++j)
+					{
+						if (roles[j] == unit->img && whiteRoles[j] != NULL)
+						{
+							drawImg = whiteRoles[j];
+							break;
+						}
+					}
+				}
+
+				SelectObject(hdc_loadBmp, drawImg);
 				TransparentBlt(
 					hdc_memBuffer,
-					unit->x - 0.5 * BATTLE_UNIT_SIZE_X, unit->y - 0.5 * BATTLE_UNIT_SIZE_Y,			// 界面上起始绘制点
-					BATTLE_UNIT_SIZE_X, BATTLE_UNIT_SIZE_Y,											// 界面上绘制宽度高度
+					drawX, drawY,
+					drawW, drawH,
 					hdc_loadBmp,
-					UNIT_BITMAP_SIZE_X * unit->frame_column + INTERVAL_X * unit->frame_column, UNIT_BITMAP_SIZE_Y * unit->frame_row + INTERVAL_Y * unit->frame_row,	// 位图上起始绘制点
-					UNIT_BITMAP_SIZE_X, UNIT_BITMAP_SIZE_Y,											// 位图上绘制宽度高度
+					UNIT_BITMAP_SIZE_X * unit->frame_column + INTERVAL_X * unit->frame_column, UNIT_BITMAP_SIZE_Y * unit->frame_row + INTERVAL_Y * unit->frame_row,
+					UNIT_BITMAP_SIZE_X, UNIT_BITMAP_SIZE_Y,
 					RGB(255, 255, 255)
 				);
+
 			}
 		}
 	}
@@ -3981,6 +4134,77 @@ void Paint(HWND hWnd)
 
 
 // 初始化背景函数
+HBITMAP CreateWhiteSilhouette(HWND hWnd, HBITMAP src)
+{
+	if (src == NULL) return NULL;
+
+	BITMAP bm;
+	if (!GetObject(src, sizeof(bm), &bm)) return NULL;
+
+	HDC hdcWindow = GetDC(hWnd);
+	HDC hdcSrc = CreateCompatibleDC(hdcWindow);
+	HDC hdcDst = CreateCompatibleDC(hdcWindow);
+
+	BITMAPINFO bi;
+	ZeroMemory(&bi, sizeof(bi));
+	bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+	bi.bmiHeader.biWidth = bm.bmWidth;
+	bi.bmiHeader.biHeight = -bm.bmHeight;
+	bi.bmiHeader.biPlanes = 1;
+	bi.bmiHeader.biBitCount = 32;
+	bi.bmiHeader.biCompression = BI_RGB;
+
+	void* bits = NULL;
+	HBITMAP dst = CreateDIBSection(hdcWindow, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+	if (dst == NULL || bits == NULL)
+	{
+		DeleteDC(hdcSrc);
+		DeleteDC(hdcDst);
+		ReleaseDC(hWnd, hdcWindow);
+		return NULL;
+	}
+
+	HBITMAP oldSrc = (HBITMAP)SelectObject(hdcSrc, src);
+	HBITMAP oldDst = (HBITMAP)SelectObject(hdcDst, dst);
+
+	BitBlt(hdcDst, 0, 0, bm.bmWidth, bm.bmHeight, hdcSrc, 0, 0, SRCCOPY);
+	GdiFlush();
+
+	unsigned char* pixels = (unsigned char*)bits;
+	int pixelCount = bm.bmWidth * bm.bmHeight;
+
+	for (int i = 0; i < pixelCount; ++i)
+	{
+		unsigned char* p = pixels + i * 4;
+		if (!(p[0] == 255 && p[1] == 255 && p[2] == 255))
+		{
+			// BGR = 235,255,255 -> RGB(255,255,235), a bright near-white.
+			// Pure white is left untouched and stays the transparency key.
+			p[0] = 235;
+			p[1] = 255;
+			p[2] = 255;
+		}
+	}
+
+	SelectObject(hdcSrc, oldSrc);
+	SelectObject(hdcDst, oldDst);
+	DeleteDC(hdcSrc);
+	DeleteDC(hdcDst);
+	ReleaseDC(hWnd, hdcWindow);
+
+	return dst;
+}
+
+void CreateDeathSilhouettes(HWND hWnd)
+{
+	if (!whiteRoles.empty()) return;
+
+	for (int i = 0; i < (int)roles.size(); ++i)
+	{
+		whiteRoles.push_back(CreateWhiteSilhouette(hWnd, roles[i]));
+	}
+}
+
 HBITMAP InitBackGround(HWND hWnd, HBITMAP bmp_src) {
 
 	srand(time(NULL));
