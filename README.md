@@ -44,7 +44,8 @@ GitHub 仓库：<https://github.com/rainningsun/item-clash-2026>（Private）
 
 1. 打开 `程设大作业框架/src/道具大作战.sln`。
 2. 选择 `Debug` + `Win32`（x86）。
-3. 生成并运行。
+3. 生成并运行，最新构建输出为 `程设大作业框架/src/Debug/道具大作战.exe`。
+4. 也可直接运行打包版本 `程设大作业框架/bin/道具大作战.exe`（已与最新构建同步；请保持 `bin/resources/bgm1.mp3`、`bgm2.mp3` 与 exe 的相对位置，工作目录设为 `bin`）。
 
 如果项目提示找不到 `v145` 工具集，请在项目属性中把“平台工具集”改为当前 Visual Studio 支持的版本（例如 VS 2022 使用 `v143`）。
 
