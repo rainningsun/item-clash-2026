@@ -27,7 +27,11 @@ void CloseBattleBgm();                                    // 音乐交互-离开
 void PlaceBubbleByKey(HWND hWnd, WPARAM key);             // 玩家交互-双人模式空格放玩家1的泡泡，回车放玩家2的泡泡
 void ApplyBlastHit(Unit* unit, bool inFlame);
 bool HasEscapeAfterBomb(Unit* unit, int range);
-void SettleMatch(HWND hWnd);             // 玩家交互-玩家/AI被泡泡炸到则扣血，血量为 0 则死亡
+void SettleMatch(HWND hWnd);
+void PlayExplosionSound();
+void PlayDeathSound();
+void PlayVictorySound();
+void PlayDefeatSound();             // 玩家交互-玩家/AI被泡泡炸到则扣血，血量为 0 则死亡
 
 void BasicAttack(HWND hWnd);                              // AI交互-电脑距离够近时放置泡泡
 void ComputerMove(HWND hWnd);                             // AI交互-电脑躲开爆炸范围，并朝玩家走近
@@ -865,6 +869,10 @@ bool InMap(int row, int col)
 void FinishMatch(HWND hWnd, int stageId)
 {
 	CloseBattleBgm();
+	if (stageId == STAGE_WIN)
+		PlayVictorySound();
+	else if (stageId == STAGE_LOSE || stageId == STAGE_TIMEOUT)
+		PlayDefeatSound();
 	InitStage(hWnd, stageId);
 }
 
@@ -1817,6 +1825,8 @@ void explode(HWND hWnd, Bubble* bubble)
 {
 	// TODO: 计算爆炸范围，处理阻挡、毁砖、掉落和命中。
 	if (bubble == NULL)return;
+
+	PlayExplosionSound();
 
 	const int rows = (int)(sizeof(map) / sizeof(map[0]));
 	const int cols = (int)(sizeof(map[0]) / sizeof(map[0][0]));
@@ -3668,6 +3678,7 @@ void ApplyBlastHit(Unit* unit, bool inFlame)
 		{
 			unit->dying = true;
 			unit->deathTime = GetTickCount();
+			PlayDeathSound();
 		}
 	}
 
@@ -4255,6 +4266,183 @@ void Paint(HWND hWnd)
 
 
 // 初始化背景函数
+const double SFX_PI = 3.14159265358979323846;
+vector<BYTE> sfxExplosionWav;
+vector<BYTE> sfxDeathWav;
+vector<BYTE> sfxVictoryWav;
+vector<BYTE> sfxDefeatWav;
+bool sfxReady = false;
+
+short MakeSfxSample(double value)
+{
+	double scaled = value * 32767.0;
+	if (scaled > 32767.0) scaled = 32767.0;
+	if (scaled < -32768.0) scaled = -32768.0;
+	return (short)scaled;
+}
+
+vector<BYTE> BuildWav(const vector<short>& samples, int sampleRate)
+{
+	DWORD dataSize = (DWORD)(samples.size() * sizeof(short));
+	vector<BYTE> wav(44 + dataSize);
+
+	auto write32 = [&](int offset, DWORD value)
+	{
+		memcpy(&wav[offset], &value, 4);
+	};
+	auto write16 = [&](int offset, WORD value)
+	{
+		memcpy(&wav[offset], &value, 2);
+	};
+
+	memcpy(&wav[0], "RIFF", 4);
+	write32(4, 36 + dataSize);
+	memcpy(&wav[8], "WAVE", 4);
+	memcpy(&wav[12], "fmt ", 4);
+	write32(16, 16);
+	write16(20, 1);
+	write16(22, 1);
+	write32(24, (DWORD)sampleRate);
+	write32(28, (DWORD)(sampleRate * 2));
+	write16(32, 2);
+	write16(34, 16);
+	memcpy(&wav[36], "data", 4);
+	write32(40, dataSize);
+	memcpy(&wav[44], samples.data(), dataSize);
+
+	return wav;
+}
+
+void EnsureSoundEffects()
+{
+	if (sfxReady) return;
+
+	const int sampleRate = 22050;
+	const double twoPi = 2.0 * SFX_PI;
+
+	// Explosion: decaying white noise + low thump.
+	vector<short> explosionSamples((int)(sampleRate * 0.22));
+	unsigned int seed = 0x12345678u;
+	for (int i = 0; i < (int)explosionSamples.size(); ++i)
+	{
+		double t = i / (double)sampleRate;
+		seed = seed * 1664525u + 1013904223u;
+		double noise = ((seed >> 8) & 0xFFFF) / 32767.5 - 1.0;
+		double env = exp(-t * 16.0);
+		double thump = sin(twoPi * 85.0 * t) * exp(-t * 20.0);
+		double value = (noise * 0.55 * env + thump * 0.45) * 0.95;
+		explosionSamples[i] = MakeSfxSample(value);
+	}
+
+	// Death: falling tone with a soft sub-octave.
+	vector<short> deathSamples((int)(sampleRate * 0.42));
+	double phase = 0.0;
+	for (int i = 0; i < (int)deathSamples.size(); ++i)
+	{
+		double t = i / (double)sampleRate;
+		double progress = t / 0.42;
+		double frequency = 700.0 - 560.0 * progress;
+		phase += twoPi * frequency / sampleRate;
+		double env = exp(-t * 3.2);
+		double value = (sin(phase) * 0.6 + sin(phase * 0.5) * 0.25) * env * 0.9;
+		deathSamples[i] = MakeSfxSample(value);
+	}
+
+	// Victory: short rising arpeggio C5-E5-G5-C6 followed by a small chord.
+	vector<short> victorySamples((int)(sampleRate * 1.05));
+	const double notes[4] = { 523.25, 659.25, 783.99, 1046.50 };
+	for (int i = 0; i < (int)victorySamples.size(); ++i)
+	{
+		double t = i / (double)sampleRate;
+		double value = 0.0;
+
+		if (t < 0.72)
+		{
+			int noteIndex = (int)(t / 0.18);
+			if (noteIndex > 3) noteIndex = 3;
+			double local = t - noteIndex * 0.18;
+			double env = exp(-local * 4.5);
+			value = (sin(twoPi * notes[noteIndex] * local) * 0.6 +
+				sin(twoPi * notes[noteIndex] * 2.0 * local) * 0.15) * env;
+		}
+		else
+		{
+			double tail = t - 0.72;
+			double env = exp(-tail * 3.5);
+			for (int k = 0; k < 4; ++k)
+				value += sin(twoPi * notes[k] * tail) * 0.16;
+			value *= env;
+		}
+
+		victorySamples[i] = MakeSfxSample(value * 0.4);
+	}
+
+	// Defeat: descending A4-F4-D4-A3 phrase with a low ending note.
+	vector<short> defeatSamples((int)(sampleRate * 1.15));
+	const double defeatNotes[4] = { 440.00, 349.23, 293.66, 220.00 };
+	for (int i = 0; i < (int)defeatSamples.size(); ++i)
+	{
+		double t = i / (double)sampleRate;
+		double value = 0.0;
+
+		if (t < 0.72)
+		{
+			int noteIndex = (int)(t / 0.18);
+			if (noteIndex > 3) noteIndex = 3;
+			double local = t - noteIndex * 0.18;
+			double env = exp(-local * 4.0);
+			value = (sin(twoPi * defeatNotes[noteIndex] * local) * 0.55 +
+				sin(twoPi * defeatNotes[noteIndex] * 0.5 * local) * 0.20) * env;
+		}
+		else
+		{
+			double tail = t - 0.72;
+			double env = exp(-tail * 2.8);
+			value = (sin(twoPi * 220.0 * tail) * 0.40 +
+				sin(twoPi * 110.0 * tail) * 0.22) * env;
+		}
+
+		defeatSamples[i] = MakeSfxSample(value * 0.55);
+	}
+
+	sfxExplosionWav = BuildWav(explosionSamples, sampleRate);
+	sfxDeathWav = BuildWav(deathSamples, sampleRate);
+	sfxVictoryWav = BuildWav(victorySamples, sampleRate);
+	sfxDefeatWav = BuildWav(defeatSamples, sampleRate);
+	sfxReady = true;
+}
+
+void PlaySfxBuffer(const vector<BYTE>& wav)
+{
+	if (wav.empty()) return;
+	PlaySoundA(reinterpret_cast<LPCSTR>(wav.data()), NULL,
+		SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+}
+
+void PlayExplosionSound()
+{
+	EnsureSoundEffects();
+	PlaySfxBuffer(sfxExplosionWav);
+}
+
+void PlayDeathSound()
+{
+	EnsureSoundEffects();
+	PlaySfxBuffer(sfxDeathWav);
+}
+
+void PlayVictorySound()
+{
+	EnsureSoundEffects();
+	PlaySfxBuffer(sfxVictoryWav);
+}
+
+void PlayDefeatSound()
+{
+	EnsureSoundEffects();
+	PlaySfxBuffer(sfxDefeatWav);
+}
+
 HBITMAP CreateWhiteSilhouette(HWND hWnd, HBITMAP src)
 {
 	if (src == NULL) return NULL;
