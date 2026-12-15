@@ -64,7 +64,7 @@ GitHub 仓库：<https://github.com/rainningsun/item-clash-2026>（Private）
 2026程设大作业/
 ├─ 程设大作业框架/
 │  ├─ bin/                  # 可执行文件与运行资源
-│  ├─ doc/                  # 官方模板：自评表、设计文档、介绍 PPT
+│  ├─ doc/                  # 按官方框架整理：自评表、设计文档、游戏介绍.pptx（已替换为最终答辩 PPT）
 │  └─ src/
 │     └─ ItemClash/         # 游戏源码与资源
 ├─ docs/                    # 开发过程、设计文档、截图与最终展示材料
@@ -91,7 +91,7 @@ GitHub 仓库：<https://github.com/rainningsun/item-clash-2026>（Private）
 ## 提交材料
 
 - 设计文档：`docs/设计文档.docx`、`docs/设计文档.pdf`、`程设大作业框架/doc/设计文档.doc`（2 页，按官方模板；框架 `doc/` 中另存有 `设计文档.pdf`）
-- 答辩 PPT：`docs/道具大作战_答辩PPT.pptx`（10 页，4:3，第 10 页已嵌入演示视频，放映时点击画面全屏播放，按 Esc 退出；框架 `doc/` 中有按学号命名的副本）
+- 答辩 PPT：`docs/道具大作战_答辩PPT.pptx`（10 页，4:3，第 10 页已嵌入演示视频，放映时点击画面全屏播放，按 Esc 退出）。框架 `doc/` 中有两份内容完全相同的副本：`游戏介绍.pptx`（已用最终 PPT 替换原官方模板）与 `道具大作战_答辩PPT_孙涵誉_2024013269.pptx`（按学号命名的上传副本）
 - 官方自评表：`程设大作业框架/doc/大作业自评表.xlsx`
 - 演示视频：`docs/道具大作战_演示视频.mp4`（2:52，已嵌入 PPT 第 10 页；框架 `doc/` 中有按学号命名的副本）
 - 必截截图：`docs/screenshots/`
