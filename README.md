@@ -87,6 +87,7 @@ GitHub 仓库：<https://github.com/rainningsun/item-clash-2026>（Private）
 - `docs/06-第3关任务清单.md`：泡泡、爆炸、死亡与胜负的实现清单
 - `docs/07-第4关AI任务清单.md`：AI 移动与攻击的实现清单
 - `docs/08-第5关道具任务清单.md`：道具系统的实现清单
+- `docs/09-答辩准备_代码与实现.md`：答辩用代码地图、个人改动讲解、演示动线与高频问答
 
 ## 提交材料
 
